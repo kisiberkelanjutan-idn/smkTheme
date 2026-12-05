@@ -49,3 +49,49 @@ jobs:
 
       - name: Run Anti-Webshell, Whitelist, .htaccess & SHA-256 Gatekeeper
         run: /bin/sh ./scripts/verify-deploy.sh
+
+  deploy-cpanel-webhook:
+    name: Trigger cPanel Git Pull & Deploy (Optional when Webhook configured)
+    needs: security-gate
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.ENABLE_CPANEL_WEBHOOK == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Trigger cPanel Git Version Control Deploy Webhook
+        env:
+          WEBHOOK_URL: ${{ secrets.CPANEL_DEPLOY_WEBHOOK }}
+          WEBHOOK_AUTH: ${{ secrets.CPANEL_WEBHOOK_AUTH }}
+        run: |
+          if [ -z "$WEBHOOK_URL" ]; then
+            echo "::error::CPANEL_DEPLOY_WEBHOOK secret is empty!"
+            exit 1
+          fi
+          if [ -n "$WEBHOOK_AUTH" ]; then
+            curl -fsSL -X POST -H "Authorization: $WEBHOOK_AUTH" "$WEBHOOK_URL"
+          else
+            curl -fsSL -X POST "$WEBHOOK_URL"
+          fi
+
+  deploy-ftp:
+    name: Auto-Deploy via FTP (Optional when FTP Secrets configured)
+    needs: security-gate
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.ENABLE_FTP_DEPLOY == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Sync smkTheme files to OJS server via FTP
+        uses: SamKirkland/FTP-Deploy-Action@v4.3.5
+        with:
+          server: ${{ secrets.FTP_SERVER }}
+          username: ${{ secrets.FTP_USERNAME }}
+          password: ${{ secrets.FTP_PASSWORD }}
+          server-dir: ${{ secrets.FTP_REMOTE_DIR }}
+          exclude: |
+            **/.git*
+            **/.github/**
+            **/.githooks/**
+            **/.cpanel.yml
+            **/scripts/**
+            **/SHA256SUMS
+            **/desktop.ini

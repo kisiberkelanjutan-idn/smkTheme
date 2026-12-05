@@ -149,7 +149,7 @@ unexpected_scripts=$(
         -iname '*.php' -o -iname '*.php[0-9]*' -o -iname '*.phtml' -o -iname '*.phar' \
         -o -iname '*.inc' -o -iname '*.pl' -o -iname '*.py' -o -iname '*.cgi' \
         -o -iname '*.exe' -o -iname '*.dll' -o -iname '*.so' -o -iname '*.sh' -o -iname '*.ps1' \
-    \) -print | sed 's#^\./##' | grep -vxE 'index\.php|SmkThemePlugin\.php|scripts/verify-deploy\.sh|scripts/update-hashes\.ps1' || true
+    \) -print | sed 's#^\./##' | grep -vxE 'index\.php|SmkThemePlugin\.php|scripts/verify-deploy\.sh|scripts/update-hashes\.ps1|scripts/sync-git\.ps1' || true
 )
 if [ -n "$unexpected_scripts" ]; then
     abort_deploy "Ditemukan file skrip/eksekusi di luar whitelist resmi: $unexpected_scripts"
