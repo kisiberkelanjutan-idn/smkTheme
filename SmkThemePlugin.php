@@ -32,6 +32,8 @@ class SmkThemePlugin extends ThemePlugin
 
     private array $submissionsSigCache = [];
 
+    private bool $docsViewerAssetsRegistered = false;
+
     public function init(): void
     {
         $this->setParent('defaultthemeplugin');
@@ -62,7 +64,147 @@ class SmkThemePlugin extends ThemePlugin
             header('Expires: Thu, 01 Jan 1970 00:00:00 GMT', true);
         }
 
+        Hook::add('LoadHandler', [$this, 'loadDocsViewerHandler']);
+        Hook::add('TemplateManager::setupBackendPage', [$this, 'onSetupBackendDocsViewer']);
         Hook::add('TemplateManager::display', [$this, 'loadTemplateData']);
+    }
+
+    public function loadDocsViewerHandler(string $hookName, array $args)
+    {
+        $page = (string) ($args[0] ?? '');
+        if (strcasecmp($page, 'kisiDocsViewer') !== 0) {
+            return Hook::CONTINUE;
+        }
+
+        $args[3] = new SmkDocsViewerHandler($this);
+        return Hook::ABORT;
+    }
+
+    public function onSetupBackendDocsViewer(string $hookName, array $args)
+    {
+        $request = Application::get()->getRequest();
+        $templateMgr = $request ? \APP\template\TemplateManager::getManager($request) : null;
+        $this->injectBackendDocsViewerAssets($templateMgr, $request);
+        return Hook::CONTINUE;
+    }
+
+    public function isEditorialUser($request, ?int $contextId = null): bool
+    {
+        if (!$request) {
+            return false;
+        }
+        $user = $request->getUser();
+        if (!$user) {
+            return false;
+        }
+
+        if ($contextId === null) {
+            $context = $request->getContext();
+            $contextId = $context ? (int) $context->getId() : PKPApplication::SITE_CONTEXT_ID;
+        }
+
+        $editorialRoles = [
+            \PKP\security\Role::ROLE_ID_SITE_ADMIN,
+            \PKP\security\Role::ROLE_ID_MANAGER,
+            \PKP\security\Role::ROLE_ID_SUB_EDITOR,
+        ];
+
+        $router = $request->getRouter();
+        $handler = ($router && method_exists($router, 'getHandler')) ? $router->getHandler() : null;
+        if ($handler && method_exists($handler, 'getAuthorizedContextObject')) {
+            $ctxRoles = (array) $handler->getAuthorizedContextObject(Application::ASSOC_TYPE_USER_ROLES);
+            if (!empty($ctxRoles) && array_intersect($editorialRoles, array_map('intval', $ctxRoles))) {
+                return true;
+            }
+        }
+
+        if (method_exists($user, 'hasRole')) {
+            if ($user->hasRole($editorialRoles, $contextId) || $user->hasRole([\PKP\security\Role::ROLE_ID_SITE_ADMIN], PKPApplication::CONTEXT_ID_NONE)) {
+                return true;
+            }
+        }
+
+        if (method_exists($user, 'getRoles')) {
+            foreach ((array) $user->getRoles($contextId) as $roleObj) {
+                if (is_object($roleObj) && method_exists($roleObj, 'getId') && in_array((int) $roleObj->getId(), $editorialRoles, true)) {
+                    return true;
+                }
+            }
+        }
+
+        return false;
+    }
+
+    private function injectBackendDocsViewerAssets($templateMgr, $request): void
+    {
+        if ($this->docsViewerAssetsRegistered || !$templateMgr || !$request) {
+            return;
+        }
+
+        try {
+            $context = $request->getContext();
+            if (!$context) {
+                return;
+            }
+
+            $contextId = (int) $context->getId();
+            if (!$this->isEditorialUser($request, $contextId)) {
+                return;
+            }
+
+            $router = $request->getRouter();
+            if (!$router || !method_exists($router, 'getRequestedPage')) {
+                return;
+            }
+
+            $page = strtolower((string) $router->getRequestedPage($request));
+            if (!in_array($page, ['dashboard', 'dashboards', 'workflow', 'submissions'], true)) {
+                return;
+            }
+
+            $dispatcher = $request->getDispatcher();
+            if (!$dispatcher) {
+                return;
+            }
+
+            $basePluginUrl = rtrim((string) $request->getBaseUrl(), '/') . '/' . ltrim((string) $this->getPluginPath(), '/');
+            $cssUrl = $basePluginUrl . '/styles/kisi-docs-viewer.css?v=' . $this->assetVersion('styles/kisi-docs-viewer.css');
+            $jsUrl = $basePluginUrl . '/js/kisi-docs-viewer.js?v=' . $this->assetVersion('js/kisi-docs-viewer.js');
+
+            $config = [
+                'endpoints' => [
+                    'listFiles' => $dispatcher->url($request, PKPApplication::ROUTE_PAGE, $context->getPath(), 'kisiDocsViewer', 'listFiles'),
+                    'viewFile' => $dispatcher->url($request, PKPApplication::ROUTE_PAGE, $context->getPath(), 'kisiDocsViewer', 'viewFile'),
+                    'streamPdf' => $dispatcher->url($request, PKPApplication::ROUTE_PAGE, $context->getPath(), 'kisiDocsViewer', 'streamPdf'),
+                ],
+                'stageSubmissionId' => defined('WORKFLOW_STAGE_ID_SUBMISSION') ? (int) WORKFLOW_STAGE_ID_SUBMISSION : 1,
+                'stageReviewId' => defined('WORKFLOW_STAGE_ID_EXTERNAL_REVIEW') ? (int) WORKFLOW_STAGE_ID_EXTERNAL_REVIEW : 3,
+            ];
+            $configJson = json_encode($config, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT);
+            if (!is_string($configJson)) {
+                return;
+            }
+
+            if (method_exists($templateMgr, 'addStyleSheet')) {
+                $templateMgr->addStyleSheet('kisiDocsViewerCss', $cssUrl, ['contexts' => ['backend']]);
+            }
+            if (method_exists($templateMgr, 'addJavaScript')) {
+                $templateMgr->addJavaScript(
+                    'kisiDocsViewerConfig',
+                    'window.KisiDocsViewerConfig = ' . $configJson . ';',
+                    ['inline' => true, 'contexts' => ['backend'], 'priority' => 92]
+                );
+                $templateMgr->addJavaScript(
+                    'kisiDocsViewerScript',
+                    $jsUrl,
+                    ['contexts' => ['backend'], 'priority' => 102]
+                );
+            }
+
+            $this->docsViewerAssetsRegistered = true;
+        } catch (\Throwable $e) {
+            error_log('[smkTheme] DocsViewer asset inject failed: ' . $e->getMessage());
+        }
     }
 
     private function assetVersion(string $relativePath): string
@@ -178,6 +320,7 @@ class SmkThemePlugin extends ThemePlugin
             $req = Application::get()->getRequest();
             $guardUrl = rtrim($req->getBaseUrl(), '/') . '/' . trim($this->getPluginPath(), '/') . '/js/kisi-logout-guard.js?v=' . $this->assetVersion('js/kisi-logout-guard.js');
             $templateMgr->addJavaScript('smk-logout-guard-backend', $guardUrl, ['contexts' => ['backend']]);
+            $this->injectBackendDocsViewerAssets($templateMgr, $req);
             return Hook::CONTINUE;
         }
 
@@ -2546,5 +2689,886 @@ class SmkThemePlugin extends ThemePlugin
         }
 
         return $results;
+    }
+}
+
+class SmkDocsViewerHandler extends \APP\handler\Handler
+{
+    private const W_NS = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
+    private const R_NS = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
+    private const REL_NS = 'http://schemas.openxmlformats.org/package/2006/relationships';
+    private const V_NS = 'urn:schemas-microsoft-com:vml';
+    private const A_NS = 'http://schemas.openxmlformats.org/drawingml/2006/main';
+
+    public $_isBackendPage = true;
+
+    private SmkThemePlugin $plugin;
+
+    public function __construct(SmkThemePlugin $plugin)
+    {
+        parent::__construct();
+        $this->plugin = $plugin;
+
+        $allowedRoles = [
+            \PKP\security\Role::ROLE_ID_SITE_ADMIN,
+            \PKP\security\Role::ROLE_ID_MANAGER,
+            \PKP\security\Role::ROLE_ID_SUB_EDITOR,
+        ];
+        $this->addRoleAssignment($allowedRoles, [
+            'listFiles',
+            'viewFile',
+            'streamPdf',
+        ]);
+    }
+
+    public function authorize($request, &$args, $roleAssignments): bool
+    {
+        $allowedRoles = [
+            \PKP\security\Role::ROLE_ID_SITE_ADMIN,
+            \PKP\security\Role::ROLE_ID_MANAGER,
+            \PKP\security\Role::ROLE_ID_SUB_EDITOR,
+        ];
+        $this->addPolicy(new \PKP\security\authorization\ContextAccessPolicy($request, $roleAssignments));
+        $this->addPolicy(new \PKP\security\authorization\RoleBasedHandlerOperationPolicy(
+            $request,
+            $allowedRoles,
+            ['listFiles', 'viewFile', 'streamPdf']
+        ));
+
+        return parent::authorize($request, $args, $roleAssignments);
+    }
+
+    public function listFiles($args, $request): void
+    {
+        $context = $request->getContext();
+        if (!$context || !$this->plugin->isEditorialUser($request, (int) $context->getId())) {
+            $this->sendJson(['ok' => false, 'error' => 'Akses ditolak: hanya tersedia bagi editor.'], 403);
+            return;
+        }
+
+        $submissionId = (int) $request->getUserVar('submissionId');
+        $activeStageId = (int) $request->getUserVar('stageId');
+        if ($submissionId <= 0) {
+            $this->sendJson(['ok' => false, 'error' => 'Parameter submissionId tidak valid.'], 400);
+            return;
+        }
+
+        $submission = Repo::submission()->get($submissionId);
+        if (!$submission || (int) $submission->getData('contextId') !== (int) $context->getId()) {
+            $this->sendJson(['ok' => false, 'error' => 'Naskah tidak ditemukan pada jurnal ini.'], 404);
+            return;
+        }
+
+        $allowedStages = $this->getViewableFileStages();
+        $files = [];
+        try {
+            $subFiles = Repo::submissionFile()->getCollector()
+                ->filterBySubmissionIds([$submissionId])
+                ->getMany();
+
+            foreach ($subFiles as $sf) {
+                $fileStage = (int) $sf->getData('fileStage');
+                if (!in_array($fileStage, $allowedStages, true)) {
+                    continue;
+                }
+                $resolved = $this->resolveSubmissionFileDetails($sf);
+                $ext = strtolower((string) pathinfo($resolved['name'] !== '' ? $resolved['name'] : $resolved['rel_path'], PATHINFO_EXTENSION));
+                $files[] = [
+                    'id' => (int) $sf->getId(),
+                    'name' => $resolved['name'] !== '' ? $resolved['name'] : ('File #' . (int) $sf->getId()),
+                    'ext' => $ext,
+                    'stage' => $fileStage,
+                    'stageLabel' => $this->resolveFileStageLabel($fileStage),
+                    'priority' => $this->scoreFilePriority($fileStage, $activeStageId, $ext),
+                ];
+            }
+
+            usort($files, static function (array $a, array $b): int {
+                if ($a['priority'] !== $b['priority']) {
+                    return $b['priority'] <=> $a['priority'];
+                }
+                return $b['id'] <=> $a['id'];
+            });
+        } catch (\Throwable $e) {
+            $this->sendJson(['ok' => false, 'error' => 'Gagal membaca daftar file: ' . $e->getMessage()], 500);
+            return;
+        }
+
+        $this->sendJson([
+            'ok' => true,
+            'submissionId' => $submissionId,
+            'files' => $files,
+        ]);
+    }
+
+    public function viewFile($args, $request): void
+    {
+        $context = $request->getContext();
+        if (!$context || !$this->plugin->isEditorialUser($request, (int) $context->getId())) {
+            $this->sendJson(['ok' => false, 'error' => 'Akses ditolak: hanya tersedia bagi editor.'], 403);
+            return;
+        }
+
+        $submissionId = (int) $request->getUserVar('submissionId');
+        $submissionFileId = (int) $request->getUserVar('submissionFileId');
+        if ($submissionId <= 0 || $submissionFileId <= 0) {
+            $this->sendJson(['ok' => false, 'error' => 'Parameter file tidak valid.'], 400);
+            return;
+        }
+
+        $submission = Repo::submission()->get($submissionId);
+        if (!$submission || (int) $submission->getData('contextId') !== (int) $context->getId()) {
+            $this->sendJson(['ok' => false, 'error' => 'Naskah tidak ditemukan.'], 404);
+            return;
+        }
+
+        $sf = Repo::submissionFile()->get($submissionFileId);
+        if (!$sf || (int) $sf->getData('submissionId') !== $submissionId) {
+            $this->sendJson(['ok' => false, 'error' => 'File naskah tidak ditemukan.'], 404);
+            return;
+        }
+
+        if (!in_array((int) $sf->getData('fileStage'), $this->getViewableFileStages(), true)) {
+            $this->sendJson(['ok' => false, 'error' => 'File ini berada di luar tahapan Submission/Review.'], 403);
+            return;
+        }
+
+        $details = $this->resolveSubmissionFileDetails($sf);
+        $name = $details['name'] !== '' ? $details['name'] : ('file_' . $submissionFileId);
+        $ext = strtolower((string) pathinfo($name !== '' ? $name : $details['rel_path'], PATHINFO_EXTENSION));
+        $mime = strtolower($details['mimetype']);
+
+        if ($ext === 'pdf' || str_contains($mime, 'pdf')) {
+            $dispatcher = $request->getDispatcher();
+            $streamUrl = $dispatcher->url(
+                $request,
+                PKPApplication::ROUTE_PAGE,
+                $context->getPath(),
+                'kisiDocsViewer',
+                'streamPdf',
+                null,
+                ['submissionId' => $submissionId, 'submissionFileId' => $submissionFileId]
+            );
+            $this->sendJson([
+                'ok' => true,
+                'kind' => 'pdf',
+                'name' => $name,
+                'streamUrl' => $streamUrl,
+            ]);
+            return;
+        }
+
+        $localSource = $this->acquireLocalReadableFile($details);
+        if ($localSource['path'] === '') {
+            $this->sendJson(['ok' => false, 'error' => 'Berkas fisik naskah tidak ditemukan di server OJS.'], 404);
+            return;
+        }
+
+        try {
+            if ($ext === 'docx' || str_contains($mime, 'wordprocessingml')) {
+                $rendered = $this->renderDocxToCleanHtml($localSource['path']);
+                $this->sendJson([
+                    'ok' => true,
+                    'kind' => 'html',
+                    'name' => $name,
+                    'html' => $rendered['html'],
+                    'meta' => $rendered['meta'],
+                ]);
+                return;
+            }
+
+            if ($ext === 'odt' || str_contains($mime, 'opendocument.text')) {
+                $rendered = $this->renderOdtToCleanHtml($localSource['path']);
+                $this->sendJson([
+                    'ok' => true,
+                    'kind' => 'html',
+                    'name' => $name,
+                    'html' => $rendered['html'],
+                    'meta' => $rendered['meta'],
+                ]);
+                return;
+            }
+
+            if (in_array($ext, ['txt', 'csv', 'md', 'tsv'], true) || str_starts_with($mime, 'text/')) {
+                $fp = @fopen($localSource['path'], 'rb');
+                $raw = $fp ? (string) fread($fp, 1500000) : '';
+                if ($fp) {
+                    fclose($fp);
+                }
+                $this->sendJson([
+                    'ok' => true,
+                    'kind' => 'text',
+                    'name' => $name,
+                    'text' => $raw,
+                ]);
+                return;
+            }
+
+            $this->sendJson([
+                'ok' => true,
+                'kind' => 'unsupported',
+                'name' => $name,
+                'message' => 'Format file (' . ($ext !== '' ? '.' . $ext : 'biner') . ') belum mendukung pratinjau isi langsung di browser. Gunakan file .docx, .odt, .txt, atau .pdf.',
+            ]);
+        } catch (\Throwable $e) {
+            $this->sendJson(['ok' => false, 'error' => 'Gagal memproses isi naskah: ' . $e->getMessage()], 500);
+        } finally {
+            if ($localSource['is_temp'] && is_file($localSource['path'])) {
+                @unlink($localSource['path']);
+            }
+        }
+    }
+
+    public function streamPdf($args, $request): void
+    {
+        $context = $request->getContext();
+        if (!$context || !$this->plugin->isEditorialUser($request, (int) $context->getId())) {
+            http_response_code(403);
+            exit;
+        }
+
+        $submissionId = (int) $request->getUserVar('submissionId');
+        $submissionFileId = (int) $request->getUserVar('submissionFileId');
+        $submission = $submissionId > 0 ? Repo::submission()->get($submissionId) : null;
+        $sf = $submissionFileId > 0 ? Repo::submissionFile()->get($submissionFileId) : null;
+
+        if (
+            !$submission
+            || (int) $submission->getData('contextId') !== (int) $context->getId()
+            || !$sf
+            || (int) $sf->getData('submissionId') !== $submissionId
+            || !in_array((int) $sf->getData('fileStage'), $this->getViewableFileStages(), true)
+        ) {
+            http_response_code(404);
+            exit;
+        }
+
+        $details = $this->resolveSubmissionFileDetails($sf);
+        $localSource = $this->acquireLocalReadableFile($details);
+        if ($localSource['path'] === '' || !is_file($localSource['path'])) {
+            http_response_code(404);
+            exit;
+        }
+
+        $safeName = preg_replace('/[^a-zA-Z0-9._-]/', '_', (string) ($details['name'] ?: 'manuscript.pdf')) ?: 'manuscript.pdf';
+        if (!headers_sent()) {
+            header('Content-Type: application/pdf');
+            header('Content-Disposition: inline; filename="' . $safeName . '"');
+            header('X-Content-Type-Options: nosniff');
+            header('Cache-Control: private, no-store, no-cache, must-revalidate');
+            header('Content-Length: ' . (string) filesize($localSource['path']));
+        }
+
+        $fp = @fopen($localSource['path'], 'rb');
+        if ($fp) {
+            fpassthru($fp);
+            fclose($fp);
+        }
+
+        if ($localSource['is_temp'] && is_file($localSource['path'])) {
+            @unlink($localSource['path']);
+        }
+        exit;
+    }
+
+    private function getViewableFileStages(): array
+    {
+        $stages = [
+            SubmissionFile::SUBMISSION_FILE_SUBMISSION,
+            SubmissionFile::SUBMISSION_FILE_REVIEW_FILE,
+            SubmissionFile::SUBMISSION_FILE_REVIEW_ATTACHMENT,
+            SubmissionFile::SUBMISSION_FILE_REVIEW_REVISION,
+        ];
+        if (defined('PKP\submissionFile\SubmissionFile::SUBMISSION_FILE_INTERNAL_REVIEW_FILE')) {
+            $stages[] = SubmissionFile::SUBMISSION_FILE_INTERNAL_REVIEW_FILE;
+        }
+        if (defined('PKP\submissionFile\SubmissionFile::SUBMISSION_FILE_INTERNAL_REVIEW_REVISION')) {
+            $stages[] = SubmissionFile::SUBMISSION_FILE_INTERNAL_REVIEW_REVISION;
+        }
+        return $stages;
+    }
+
+    private function resolveFileStageLabel(int $stage): string
+    {
+        if ($stage === SubmissionFile::SUBMISSION_FILE_REVIEW_REVISION) {
+            return 'Revisi Penulis';
+        }
+        if ($stage === SubmissionFile::SUBMISSION_FILE_REVIEW_ATTACHMENT) {
+            return 'Lampiran Review';
+        }
+        if ($stage === SubmissionFile::SUBMISSION_FILE_REVIEW_FILE) {
+            return 'File Review';
+        }
+        if (defined('PKP\submissionFile\SubmissionFile::SUBMISSION_FILE_INTERNAL_REVIEW_REVISION') && $stage === SubmissionFile::SUBMISSION_FILE_INTERNAL_REVIEW_REVISION) {
+            return 'Revisi Internal';
+        }
+        if (defined('PKP\submissionFile\SubmissionFile::SUBMISSION_FILE_INTERNAL_REVIEW_FILE') && $stage === SubmissionFile::SUBMISSION_FILE_INTERNAL_REVIEW_FILE) {
+            return 'Review Internal';
+        }
+        return 'Submission';
+    }
+
+    private function scoreFilePriority(int $fileStage, int $activeStageId, string $ext): int
+    {
+        $reviewStageConst = defined('WORKFLOW_STAGE_ID_EXTERNAL_REVIEW') ? (int) WORKFLOW_STAGE_ID_EXTERNAL_REVIEW : 3;
+        $score = 0;
+
+        if ($activeStageId === $reviewStageConst) {
+            if ($fileStage === SubmissionFile::SUBMISSION_FILE_REVIEW_REVISION) {
+                $score += 40;
+            } elseif ($fileStage === SubmissionFile::SUBMISSION_FILE_REVIEW_FILE) {
+                $score += 30;
+            } elseif ($fileStage === SubmissionFile::SUBMISSION_FILE_REVIEW_ATTACHMENT) {
+                $score += 20;
+            } elseif ($fileStage === SubmissionFile::SUBMISSION_FILE_SUBMISSION) {
+                $score += 10;
+            }
+        } else {
+            if ($fileStage === SubmissionFile::SUBMISSION_FILE_SUBMISSION) {
+                $score += 40;
+            } else {
+                $score += 10;
+            }
+        }
+
+        if (in_array($ext, ['docx', 'pdf', 'odt', 'txt'], true)) {
+            $score += 100;
+        }
+
+        return $score;
+    }
+
+    private function resolveSubmissionFileDetails($sf): array
+    {
+        $relPath = (string) ($sf->getData('path') ?? '');
+        $mime = (string) ($sf->getData('mimetype') ?? '');
+        $fileId = (int) $sf->getData('fileId');
+        $name = (string) ($sf->getLocalizedData('name') ?: ($relPath !== '' ? basename($relPath) : ''));
+
+        if (($relPath === '' || $mime === '') && $fileId > 0 && function_exists('app')) {
+            try {
+                $fileSvc = app()->get('file');
+                if ($fileSvc && method_exists($fileSvc, 'get')) {
+                    $fObj = $fileSvc->get($fileId);
+                    if ($fObj) {
+                        if ($relPath === '' && !empty($fObj->path)) {
+                            $relPath = (string) $fObj->path;
+                        }
+                        if ($mime === '' && !empty($fObj->mimetype)) {
+                            $mime = (string) $fObj->mimetype;
+                        }
+                    }
+                }
+            } catch (\Throwable $e) {
+                // ignore
+            }
+        }
+
+        $filesDir = rtrim((string) \PKP\config\Config::getVar('files', 'files_dir'), '/\\');
+        $absPath = '';
+        if ($relPath !== '' && $filesDir !== '') {
+            $realBase = realpath($filesDir);
+            $candidate = realpath($filesDir . DIRECTORY_SEPARATOR . ltrim($relPath, '/\\'));
+            if ($realBase !== false && $candidate !== false && str_starts_with($candidate, $realBase . DIRECTORY_SEPARATOR) && is_file($candidate)) {
+                $absPath = $candidate;
+            }
+        }
+
+        return [
+            'name' => $name,
+            'rel_path' => $relPath,
+            'abs_path' => $absPath,
+            'mimetype' => $mime,
+        ];
+    }
+
+    private function acquireLocalReadableFile(array $details): array
+    {
+        if ($details['abs_path'] !== '' && is_file($details['abs_path'])) {
+            return ['path' => $details['abs_path'], 'is_temp' => false];
+        }
+
+        if ($details['rel_path'] !== '' && function_exists('app')) {
+            try {
+                $fileSvc = app()->get('file');
+                if ($fileSvc && isset($fileSvc->fs) && method_exists($fileSvc->fs, 'readStream')) {
+                    $stream = $fileSvc->fs->readStream($details['rel_path']);
+                    if (is_resource($stream)) {
+                        $tmpPath = tempnam(sys_get_temp_dir(), 'kdv_');
+                        if ($tmpPath !== false) {
+                            $dst = @fopen($tmpPath, 'wb');
+                            if ($dst) {
+                                stream_copy_to_stream($stream, $dst);
+                                fclose($dst);
+                                fclose($stream);
+                                return ['path' => $tmpPath, 'is_temp' => true];
+                            }
+                            @unlink($tmpPath);
+                        }
+                        fclose($stream);
+                    }
+                }
+            } catch (\Throwable $e) {
+                // ignore
+            }
+        }
+
+        return ['path' => '', 'is_temp' => false];
+    }
+
+    private function renderDocxToCleanHtml(string $docxPath): array
+    {
+        if (!class_exists(\ZipArchive::class)) {
+            throw new \RuntimeException('Ekstensi PHP ZipArchive tidak tersedia di server.');
+        }
+
+        $zip = new \ZipArchive();
+        if ($zip->open($docxPath, \ZipArchive::RDONLY) !== true) {
+            throw new \RuntimeException('File .docx tidak dapat dibuka sebagai arsip ZIP yang valid.');
+        }
+
+        try {
+            $docXml = $zip->getFromName('word/document.xml');
+            if (!is_string($docXml) || trim($docXml) === '') {
+                throw new \RuntimeException('Isi dokumen word/document.xml tidak ditemukan.');
+            }
+
+            $relsMap = $this->parseDocxRels($zip);
+            $styleHeadings = $this->parseDocxHeadingStyles($zip);
+
+            $dom = new \DOMDocument();
+            if (!$dom->loadXML($docXml, LIBXML_NONET | LIBXML_NOERROR | LIBXML_NOWARNING)) {
+                throw new \RuntimeException('Struktur XML dokumen .docx tidak valid.');
+            }
+
+            $xpath = new \DOMXPath($dom);
+            $xpath->registerNamespace('w', self::W_NS);
+            $xpath->registerNamespace('r', self::R_NS);
+            $xpath->registerNamespace('v', self::V_NS);
+            $xpath->registerNamespace('a', self::A_NS);
+
+            $bodyNode = $xpath->query('/w:document/w:body')->item(0);
+            if (!$bodyNode) {
+                throw new \RuntimeException('Bagian isi (w:body) tidak ditemukan.');
+            }
+
+            $stats = ['words' => 0, 'paragraphs' => 0, 'tables' => 0, 'images' => 0];
+            $htmlParts = [];
+            $this->collectDocxContainerChildren($bodyNode, $xpath, $relsMap, $styleHeadings, $htmlParts, $stats);
+
+            if (empty($htmlParts)) {
+                $htmlParts[] = '<p><em>Dokumen tidak memiliki konten teks atau tabel yang dapat ditampilkan.</em></p>';
+            }
+
+            return [
+                'html' => implode("\n", $htmlParts),
+                'meta' => $stats,
+            ];
+        } finally {
+            $zip->close();
+        }
+    }
+
+    private function parseDocxRels(\ZipArchive $zip): array
+    {
+        $rels = [];
+        $relsXml = $zip->getFromName('word/_rels/document.xml.rels');
+        if (!is_string($relsXml) || trim($relsXml) === '') {
+            return $rels;
+        }
+
+        $dom = new \DOMDocument();
+        if (!$dom->loadXML($relsXml, LIBXML_NONET | LIBXML_NOERROR | LIBXML_NOWARNING)) {
+            return $rels;
+        }
+
+        $allowedImageMimes = [
+            'png' => 'image/png',
+            'jpg' => 'image/jpeg',
+            'jpeg' => 'image/jpeg',
+            'gif' => 'image/gif',
+            'webp' => 'image/webp',
+        ];
+
+        $nodes = $dom->getElementsByTagName('Relationship');
+        foreach ($nodes as $node) {
+            if (!($node instanceof \DOMElement)) {
+                continue;
+            }
+            $id = $node->getAttribute('Id');
+            $type = $node->getAttribute('Type');
+            $target = $node->getAttribute('Target');
+            $mode = $node->getAttribute('TargetMode');
+            if ($id === '' || $target === '') {
+                continue;
+            }
+
+            if (strcasecmp($mode, 'External') === 0 || str_contains($type, '/hyperlink')) {
+                if (preg_match('/^(https?:\/\/|mailto:)/i', $target)) {
+                    $rels[$id] = ['kind' => 'link', 'href' => $target];
+                }
+                continue;
+            }
+
+            if (str_contains($type, '/image')) {
+                $cleanRel = ltrim(str_replace('\\', '/', $target), '/');
+                if (!str_starts_with($cleanRel, 'word/')) {
+                    $cleanRel = 'word/' . ltrim($cleanRel, './');
+                }
+                if (str_contains($cleanRel, '..')) {
+                    continue;
+                }
+                $ext = strtolower((string) pathinfo($cleanRel, PATHINFO_EXTENSION));
+                if (!isset($allowedImageMimes[$ext])) {
+                    continue;
+                }
+                $bytes = $zip->getFromName($cleanRel);
+                if (is_string($bytes) && $bytes !== '' && strlen($bytes) <= 4500000) {
+                    $rels[$id] = [
+                        'kind' => 'image',
+                        'dataUri' => 'data:' . $allowedImageMimes[$ext] . ';base64,' . base64_encode($bytes),
+                    ];
+                }
+            }
+        }
+
+        return $rels;
+    }
+
+    private function parseDocxHeadingStyles(\ZipArchive $zip): array
+    {
+        $map = [];
+        $stylesXml = $zip->getFromName('word/styles.xml');
+        if (!is_string($stylesXml) || trim($stylesXml) === '') {
+            return $map;
+        }
+
+        $dom = new \DOMDocument();
+        if (!$dom->loadXML($stylesXml, LIBXML_NONET | LIBXML_NOERROR | LIBXML_NOWARNING)) {
+            return $map;
+        }
+
+        $xp = new \DOMXPath($dom);
+        $xp->registerNamespace('w', self::W_NS);
+        foreach ($xp->query('//w:style') as $st) {
+            if (!($st instanceof \DOMElement)) {
+                continue;
+            }
+            $styleId = $st->getAttributeNS(self::W_NS, 'styleId') ?: $st->getAttribute('w:styleId');
+            if ($styleId === '') {
+                continue;
+            }
+            $nameNode = $xp->query('w:name', $st)->item(0);
+            $nameVal = $nameNode instanceof \DOMElement ? strtolower($nameNode->getAttributeNS(self::W_NS, 'val') ?: $nameNode->getAttribute('w:val')) : '';
+            $outNode = $xp->query('w:pPr/w:outlineLvl', $st)->item(0);
+            if ($outNode instanceof \DOMElement) {
+                $lvl = (int) ($outNode->getAttributeNS(self::W_NS, 'val') ?: $outNode->getAttribute('w:val'));
+                $map[$styleId] = max(1, min(4, $lvl + 1));
+            } elseif (preg_match('/^heading\s*([1-4])$/', $nameVal, $m)) {
+                $map[$styleId] = (int) $m[1];
+            } elseif ($nameVal === 'title') {
+                $map[$styleId] = 1;
+            } elseif ($nameVal === 'subtitle') {
+                $map[$styleId] = 2;
+            }
+        }
+
+        return $map;
+    }
+
+    private function collectDocxContainerChildren(\DOMNode $container, \DOMXPath $xpath, array $relsMap, array $styleHeadings, array &$htmlParts, array &$stats): void
+    {
+        foreach ($container->childNodes as $child) {
+            if (!($child instanceof \DOMElement) || $child->namespaceURI !== self::W_NS) {
+                continue;
+            }
+            if ($child->localName === 'p') {
+                $pHtml = $this->renderDocxParagraph($child, $xpath, $relsMap, $styleHeadings, $stats);
+                if ($pHtml !== '') {
+                    $htmlParts[] = $pHtml;
+                }
+            } elseif ($child->localName === 'tbl') {
+                $tHtml = $this->renderDocxTable($child, $xpath, $relsMap, $styleHeadings, $stats);
+                if ($tHtml !== '') {
+                    $htmlParts[] = $tHtml;
+                }
+            } elseif ($child->localName === 'sdt') {
+                $sdtContent = $xpath->query('w:sdtContent', $child)->item(0);
+                if ($sdtContent) {
+                    $this->collectDocxContainerChildren($sdtContent, $xpath, $relsMap, $styleHeadings, $htmlParts, $stats);
+                }
+            }
+        }
+    }
+
+    private function renderDocxParagraph(\DOMElement $pNode, \DOMXPath $xpath, array $relsMap, array $styleHeadings, array &$stats, bool $inTable = false): string
+    {
+        $inlineHtml = $this->renderDocxParagraphInner($pNode, $xpath, $relsMap, $stats);
+        $plain = trim(html_entity_decode(strip_tags($inlineHtml), ENT_QUOTES | ENT_HTML5, 'UTF-8'));
+        $hasImg = str_contains($inlineHtml, '<img ');
+
+        if ($plain === '' && !$hasImg) {
+            return '';
+        }
+
+        if ($plain !== '') {
+            $words = preg_split('/\s+/u', $plain, -1, PREG_SPLIT_NO_EMPTY);
+            $stats['words'] += is_array($words) ? count($words) : 0;
+            if (!$inTable) {
+                $stats['paragraphs']++;
+            }
+        }
+
+        $pStyleNode = $xpath->query('w:pPr/w:pStyle', $pNode)->item(0);
+        $styleId = $pStyleNode instanceof \DOMElement ? ($pStyleNode->getAttributeNS(self::W_NS, 'val') ?: $pStyleNode->getAttribute('w:val')) : '';
+        $headingLvl = $styleHeadings[$styleId] ?? 0;
+        if ($headingLvl === 0 && preg_match('/^Heading([1-4])$/i', $styleId, $hm)) {
+            $headingLvl = (int) $hm[1];
+        }
+
+        if (!$inTable && $headingLvl >= 1 && $headingLvl <= 4 && !$hasImg) {
+            return '<h' . $headingLvl . '>' . $inlineHtml . '</h' . $headingLvl . '>';
+        }
+
+        $classes = [];
+        $jcNode = $xpath->query('w:pPr/w:jc', $pNode)->item(0);
+        if ($jcNode instanceof \DOMElement) {
+            $jc = strtolower($jcNode->getAttributeNS(self::W_NS, 'val') ?: $jcNode->getAttribute('w:val'));
+            if (in_array($jc, ['center', 'right'], true)) {
+                $classes[] = 'kdv-align-' . $jc;
+            } elseif ($jc === 'both') {
+                $classes[] = 'kdv-align-justify';
+            }
+        }
+
+        $isList = $xpath->query('w:pPr/w:numPr', $pNode)->length > 0;
+        if ($isList && !$inTable) {
+            $classes[] = 'kdv-list-item';
+        }
+
+        $clsAttr = !empty($classes) ? ' class="' . implode(' ', $classes) . '"' : '';
+        return '<p' . $clsAttr . '>' . $inlineHtml . '</p>';
+    }
+
+    private function renderDocxParagraphInner(\DOMNode $parentNode, \DOMXPath $xpath, array $relsMap, array &$stats): string
+    {
+        $out = '';
+        foreach ($parentNode->childNodes as $child) {
+            if (!($child instanceof \DOMElement)) {
+                continue;
+            }
+            if ($child->namespaceURI === self::W_NS && $child->localName === 'r') {
+                $out .= $this->renderDocxRun($child, $xpath, $relsMap, $stats);
+            } elseif ($child->namespaceURI === self::W_NS && $child->localName === 'hyperlink') {
+                $rId = $child->getAttributeNS(self::R_NS, 'id') ?: $child->getAttribute('r:id');
+                $inner = $this->renderDocxParagraphInner($child, $xpath, $relsMap, $stats);
+                if ($rId !== '' && isset($relsMap[$rId]) && $relsMap[$rId]['kind'] === 'link') {
+                    $href = htmlspecialchars($relsMap[$rId]['href'], ENT_QUOTES, 'UTF-8');
+                    $out .= '<a href="' . $href . '" target="_blank" rel="noopener noreferrer">' . $inner . '</a>';
+                } else {
+                    $out .= $inner;
+                }
+            } elseif ($child->localName === 'oMath' || $child->localName === 'oMathPara') {
+                $mathTxt = trim((string) $child->textContent);
+                if ($mathTxt !== '') {
+                    $out .= '<code>' . htmlspecialchars($mathTxt, ENT_QUOTES, 'UTF-8') . '</code>';
+                }
+            } elseif ($child->namespaceURI === self::W_NS && in_array($child->localName, ['ins', 'smartTag'], true)) {
+                $out .= $this->renderDocxParagraphInner($child, $xpath, $relsMap, $stats);
+            }
+        }
+        return $out;
+    }
+
+    private function renderDocxRun(\DOMElement $runNode, \DOMXPath $xpath, array $relsMap, array &$stats): string
+    {
+        $textBuf = '';
+        foreach ($runNode->childNodes as $rc) {
+            if (!($rc instanceof \DOMElement)) {
+                continue;
+            }
+            if ($rc->namespaceURI === self::W_NS) {
+                if ($rc->localName === 't') {
+                    $textBuf .= htmlspecialchars($rc->textContent, ENT_QUOTES, 'UTF-8');
+                } elseif ($rc->localName === 'tab') {
+                    $textBuf .= '&emsp;';
+                } elseif ($rc->localName === 'br' || $rc->localName === 'cr') {
+                    $textBuf .= '<br>';
+                } elseif ($rc->localName === 'drawing' || $rc->localName === 'pict') {
+                    foreach ($xpath->query('.//a:blip | .//v:imagedata', $rc) as $imgNode) {
+                        if (!($imgNode instanceof \DOMElement)) {
+                            continue;
+                        }
+                        $rId = $imgNode->getAttributeNS(self::R_NS, 'embed')
+                            ?: $imgNode->getAttributeNS(self::R_NS, 'id')
+                            ?: $imgNode->getAttribute('r:embed')
+                            ?: $imgNode->getAttribute('r:id');
+                        if ($rId !== '' && isset($relsMap[$rId]) && $relsMap[$rId]['kind'] === 'image') {
+                            $stats['images']++;
+                            $textBuf .= '<img class="kdv-doc-img" loading="lazy" alt="Gambar Naskah" src="' . htmlspecialchars($relsMap[$rId]['dataUri'], ENT_QUOTES, 'UTF-8') . '">';
+                        }
+                    }
+                }
+            }
+        }
+
+        if ($textBuf === '') {
+            return '';
+        }
+
+        $rPr = $xpath->query('w:rPr', $runNode)->item(0);
+        if (!($rPr instanceof \DOMElement) || str_contains($textBuf, '<img ')) {
+            return $textBuf;
+        }
+
+        $hasFlag = static function (\DOMXPath $xp, \DOMElement $pr, string $tag): bool {
+            $n = $xp->query('w:' . $tag, $pr)->item(0);
+            if (!($n instanceof \DOMElement)) {
+                return false;
+            }
+            $val = strtolower($n->getAttributeNS(self::W_NS, 'val') ?: $n->getAttribute('w:val'));
+            return $val !== '0' && $val !== 'false' && $val !== 'none';
+        };
+
+        $vAlign = $xpath->query('w:vertAlign', $rPr)->item(0);
+        if ($vAlign instanceof \DOMElement) {
+            $vaVal = strtolower($vAlign->getAttributeNS(self::W_NS, 'val') ?: $vAlign->getAttribute('w:val'));
+            if ($vaVal === 'superscript') {
+                $textBuf = '<sup>' . $textBuf . '</sup>';
+            } elseif ($vaVal === 'subscript') {
+                $textBuf = '<sub>' . $textBuf . '</sub>';
+            }
+        }
+
+        if ($hasFlag($xpath, $rPr, 'u')) {
+            $textBuf = '<u>' . $textBuf . '</u>';
+        }
+        if ($hasFlag($xpath, $rPr, 'strike')) {
+            $textBuf = '<del>' . $textBuf . '</del>';
+        }
+        if ($hasFlag($xpath, $rPr, 'i')) {
+            $textBuf = '<em>' . $textBuf . '</em>';
+        }
+        if ($hasFlag($xpath, $rPr, 'b')) {
+            $textBuf = '<strong>' . $textBuf . '</strong>';
+        }
+
+        return $textBuf;
+    }
+
+    private function renderDocxTable(\DOMElement $tblNode, \DOMXPath $xpath, array $relsMap, array $styleHeadings, array &$stats): string
+    {
+        $rows = $xpath->query('w:tr', $tblNode);
+        if (!$rows || $rows->length === 0) {
+            return '';
+        }
+
+        $stats['tables']++;
+        $rowsHtml = [];
+        foreach ($rows as $rowIdx => $rowNode) {
+            if (!($rowNode instanceof \DOMElement)) {
+                continue;
+            }
+            $isHeader = ($rowIdx === 0) || ($xpath->query('w:trPr/w:tblHeader', $rowNode)->length > 0);
+            $cellTag = $isHeader ? 'th' : 'td';
+            $cellsHtml = [];
+
+            foreach ($xpath->query('w:tc', $rowNode) as $tcNode) {
+                if (!($tcNode instanceof \DOMElement)) {
+                    continue;
+                }
+                $spanAttr = '';
+                $spanNode = $xpath->query('w:tcPr/w:gridSpan', $tcNode)->item(0);
+                if ($spanNode instanceof \DOMElement) {
+                    $spanVal = (int) ($spanNode->getAttributeNS(self::W_NS, 'val') ?: $spanNode->getAttribute('w:val'));
+                    if ($spanVal > 1) {
+                        $spanAttr = ' colspan="' . $spanVal . '"';
+                    }
+                }
+
+                $cellInner = [];
+                foreach ($xpath->query('w:p', $tcNode) as $cp) {
+                    if ($cp instanceof \DOMElement) {
+                        $cpHtml = $this->renderDocxParagraph($cp, $xpath, $relsMap, $styleHeadings, $stats, true);
+                        if ($cpHtml !== '') {
+                            $cellInner[] = $cpHtml;
+                        }
+                    }
+                }
+                $cellsHtml[] = '<' . $cellTag . $spanAttr . '>' . implode('', $cellInner) . '</' . $cellTag . '>';
+            }
+
+            if (!empty($cellsHtml)) {
+                $rowsHtml[] = '<tr>' . implode('', $cellsHtml) . '</tr>';
+            }
+        }
+
+        if (empty($rowsHtml)) {
+            return '';
+        }
+
+        return '<div class="kdv-table-wrap"><table class="kdv-doc-table">' . implode("\n", $rowsHtml) . '</table></div>';
+    }
+
+    private function renderOdtToCleanHtml(string $odtPath): array
+    {
+        if (!class_exists(\ZipArchive::class)) {
+            throw new \RuntimeException('Ekstensi PHP ZipArchive tidak tersedia.');
+        }
+
+        $zip = new \ZipArchive();
+        if ($zip->open($odtPath, \ZipArchive::RDONLY) !== true) {
+            throw new \RuntimeException('File .odt tidak dapat dibuka.');
+        }
+
+        try {
+            $xml = $zip->getFromName('content.xml');
+            if (!is_string($xml) || trim($xml) === '') {
+                throw new \RuntimeException('Konten dokumen .odt tidak ditemukan.');
+            }
+
+            $dom = new \DOMDocument();
+            if (!$dom->loadXML($xml, LIBXML_NONET | LIBXML_NOERROR | LIBXML_NOWARNING)) {
+                throw new \RuntimeException('Struktur XML dokumen .odt tidak valid.');
+            }
+
+            $stats = ['words' => 0, 'paragraphs' => 0, 'tables' => 0, 'images' => 0];
+            $parts = [];
+            $xp = new \DOMXPath($dom);
+            foreach ($xp->query('//*[local-name()="text"]/*') as $node) {
+                if (!($node instanceof \DOMElement)) {
+                    continue;
+                }
+                $txt = trim((string) $node->textContent);
+                if ($txt === '') {
+                    continue;
+                }
+                $words = preg_split('/\s+/u', $txt, -1, PREG_SPLIT_NO_EMPTY);
+                $stats['words'] += is_array($words) ? count($words) : 0;
+                $stats['paragraphs']++;
+                if ($node->localName === 'h') {
+                    $parts[] = '<h2>' . htmlspecialchars($txt, ENT_QUOTES, 'UTF-8') . '</h2>';
+                } elseif ($node->localName === 'p') {
+                    $parts[] = '<p>' . htmlspecialchars($txt, ENT_QUOTES, 'UTF-8') . '</p>';
+                }
+            }
+
+            return [
+                'html' => !empty($parts) ? implode("\n", $parts) : '<p><em>Dokumen kosong.</em></p>',
+                'meta' => $stats,
+            ];
+        } finally {
+            $zip->close();
+        }
+    }
+
+    private function sendJson(array $payload, int $statusCode = 200): void
+    {
+        if (!headers_sent()) {
+            http_response_code($statusCode);
+            header('Content-Type: application/json; charset=UTF-8');
+            header('Cache-Control: private, no-store, no-cache, must-revalidate');
+        }
+        echo json_encode($payload, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
     }
 }
