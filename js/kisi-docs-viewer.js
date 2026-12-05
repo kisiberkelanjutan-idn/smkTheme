@@ -107,7 +107,7 @@
         if (!node || !node.closest) {
             return false;
         }
-        return !!node.closest("#kdv-backdrop, #kdv-modal, #kdv-pill-trigger");
+        return !!node.closest("#kdv-backdrop, #kdv-modal, .kdv-row-btn");
     }
 
     function installKdvIsolationShield() {
@@ -168,62 +168,110 @@
         }, true);
     }
 
-    function removeDockControls() {
-        ["kdv-action-box", "kdv-pill-trigger"].forEach(function (id) {
-            var el = document.getElementById(id);
-            if (el && el.parentNode) {
-                el.parentNode.removeChild(el);
+    function removeInlineFileButtons() {
+        document.querySelectorAll("[data-kdv-row-btn]").forEach(function (btn) {
+            if (btn.parentNode) {
+                btn.parentNode.removeChild(btn);
             }
         });
     }
 
-    function renderDockControls() {
-        removeDockControls();
+    function parseFileLinkParams(href) {
+        if (!href) {
+            return null;
+        }
+        try {
+            var u = new URL(href, window.location.origin);
+            var submissionFileId = Number(u.searchParams.get("submissionFileId") || 0);
+            var submissionId = Number(u.searchParams.get("submissionId") || state.submissionId || 0);
+            var stageId = Number(u.searchParams.get("stageId") || state.stageId || 0);
+            if (!submissionFileId || !submissionId) {
+                return null;
+            }
+            return {
+                submissionFileId: submissionFileId,
+                submissionId: submissionId,
+                stageId: stageId
+            };
+        } catch (e) {
+            return null;
+        }
+    }
+
+    function isViewableDocFilename(name) {
+        var clean = String(name || "").trim();
+        if (!clean) {
+            return true;
+        }
+        if (/\.(docx?|pdf|odt|txt|csv|md|rtf)$/i.test(clean)) {
+            return true;
+        }
+        // Hide only obvious non-document binaries/archives/media
+        if (/\.(png|jpe?g|gif|webp|bmp|tiff?|svg|zip|rar|7z|mp4|mp3|wav|xlsx?|pptx?)$/i.test(clean)) {
+            return false;
+        }
+        return true;
+    }
+
+    function injectFileRowButtons() {
         if (!state.submissionId) {
             return;
         }
 
-        var countText = state.files.length + " File";
-        var stageLabel = (state.stageId === STAGE_REV) ? "Tahap Review" : "Tahap Submission";
+        var scopeRoot = document.querySelector('[data-cy="workflow-primary-items"]') || document.querySelector('[role="dialog"]') || document;
+        var links = scopeRoot.querySelectorAll('a[href*="download-file"][href*="submissionFileId="]');
 
-        var actionContainer = document.querySelector('[data-cy="workflow-action-items"]');
-        if (actionContainer) {
-            var box = document.createElement("div");
-            box.id = "kdv-action-box";
-            box.className = "kdv-action-box";
-            box.innerHTML =
-                '<div class="kdv-action-box-title">' +
-                '<span>📄 Docs Viewer Naskah</span>' +
-                '<span class="kdv-badge" id="kdv-dock-count">' + escapeHtml(countText) + '</span>' +
-                '</div>' +
-                '<div class="kdv-action-box-sub">Baca isi file naskah (' + escapeHtml(stageLabel) + ') langsung tanpa mengunduh.</div>' +
-                '<button type="button" class="kdv-action-open-btn" id="kdv-open-btn">👁️ Baca Isi Naskah</button>';
+        links.forEach(function (anchor) {
+            var row = anchor.closest("tr");
+            if (!row || row.querySelector("[data-kdv-row-btn]")) {
+                return;
+            }
 
-            var keoBox = document.getElementById("keo-action-box");
-            if (keoBox && keoBox.parentNode === actionContainer) {
-                actionContainer.insertBefore(box, keoBox.nextSibling);
+            var fileName = (anchor.textContent || "").trim();
+            if (!isViewableDocFilename(fileName)) {
+                return;
+            }
+
+            var meta = parseFileLinkParams(anchor.getAttribute("href"));
+            if (!meta) {
+                return;
+            }
+
+            var cells = row.querySelectorAll("td");
+            var actionCell = cells.length > 0 ? cells[cells.length - 1] : null;
+
+            var btn = document.createElement("button");
+            btn.type = "button";
+            btn.className = "kdv-row-btn";
+            btn.setAttribute("data-kdv-row-btn", String(meta.submissionFileId));
+            btn.setAttribute("title", "Buka isi naskah di Docs Viewer (" + fileName + ")");
+            btn.innerHTML = '<span>👁️</span><span>Docs Viewer</span>';
+
+            btn.addEventListener("click", function (ev) {
+                ev.preventDefault();
+                ev.stopPropagation();
+                openDocsViewerForFile(meta.submissionId, meta.stageId || state.stageId, meta.submissionFileId);
+            });
+
+            if (actionCell) {
+                var existingFlex = actionCell.querySelector(".kdv-row-actions-wrap");
+                if (!existingFlex) {
+                    existingFlex = document.createElement("div");
+                    existingFlex.className = "kdv-row-actions-wrap";
+                    while (actionCell.firstChild) {
+                        existingFlex.appendChild(actionCell.firstChild);
+                    }
+                    actionCell.appendChild(existingFlex);
+                }
+                existingFlex.insertBefore(btn, existingFlex.firstChild);
             } else {
-                actionContainer.insertBefore(box, actionContainer.firstChild);
+                var thCell = anchor.closest("th, td");
+                if (thCell) {
+                    btn.style.marginLeft = "8px";
+                    thCell.appendChild(btn);
+                }
             }
-
-            var btn = box.querySelector("#kdv-open-btn");
-            if (btn) {
-                btn.addEventListener("click", function () {
-                    openDocsViewer();
-                });
-            }
-            return;
-        }
-
-        var pill = document.createElement("button");
-        pill.type = "button";
-        pill.id = "kdv-pill-trigger";
-        pill.className = "kdv-pill-trigger";
-        pill.innerHTML = '<span>📄 Baca Isi Naskah</span><span class="kdv-badge" id="kdv-dock-count">' + escapeHtml(countText) + '</span>';
-        pill.addEventListener("click", function () {
-            openDocsViewer();
         });
-        document.body.appendChild(pill);
     }
 
     function ensureModalDom() {
@@ -401,6 +449,19 @@
         }
     }
 
+    function openDocsViewerForFile(submissionId, stageId, submissionFileId) {
+        if (submissionId) {
+            state.submissionId = Number(submissionId);
+        }
+        if (stageId) {
+            state.stageId = Number(stageId);
+        }
+        if (submissionFileId) {
+            state.activeFileId = Number(submissionFileId);
+        }
+        openDocsViewer();
+    }
+
     function openDocsViewer() {
         var backdrop = ensureModalDom();
         state.modalOpen = true;
@@ -414,11 +475,16 @@
 
         renderFileTabs();
 
-        if (!state.files.length) {
-            loadFilesList(true);
-        } else {
-            var targetId = state.activeFileId || state.files[0].id;
-            loadFilePreview(targetId);
+        var hasInList = state.activeFileId && state.files.some(function (f) {
+            return Number(f.id) === Number(state.activeFileId);
+        });
+        if (!state.files.length || (state.activeFileId && !hasInList)) {
+            loadFilesList(!state.activeFileId);
+        }
+        if (state.activeFileId) {
+            loadFilePreview(state.activeFileId);
+        } else if (state.files.length > 0) {
+            loadFilePreview(state.files[0].id);
         }
 
         var modal = document.getElementById("kdv-modal");
@@ -494,14 +560,11 @@
                     return;
                 }
                 state.files = Array.isArray(data.files) ? data.files : [];
-                var badge = document.getElementById("kdv-dock-count");
-                if (badge) {
-                    badge.textContent = state.files.length + " File";
-                }
                 if (state.modalOpen) {
                     renderFileTabs();
                     if (autoOpenFirst && state.files.length > 0) {
-                        loadFilePreview(state.files[0].id);
+                        var chosenId = state.activeFileId || state.files[0].id;
+                        loadFilePreview(chosenId);
                     } else if (state.files.length === 0) {
                         renderEmptyState("Belum ada file naskah (.docx / .pdf / .odt / .txt) pada tahap Submission atau Review untuk naskah #" + state.submissionId + ".");
                     }
@@ -622,31 +685,23 @@
                 state.stageId = 0;
                 state.files = [];
                 state.activeFileId = 0;
-                removeDockControls();
+                removeInlineFileButtons();
                 closeDocsViewer();
             }
             return;
         }
 
-        if (!document.getElementById("kdv-action-box") && !document.getElementById("kdv-pill-trigger")) {
-            renderDockControls();
-        } else if (document.getElementById("kdv-pill-trigger") && document.querySelector('[data-cy="workflow-action-items"]')) {
-            renderDockControls();
-        }
-
         var nextKey = ctx.submissionId + ":" + ctx.stageId;
-        if (nextKey === state.contextKey) {
-            return;
+        if (nextKey !== state.contextKey) {
+            state.contextKey = nextKey;
+            state.submissionId = ctx.submissionId;
+            state.stageId = ctx.stageId;
+            state.files = [];
+            state.activeFileId = 0;
+            loadFilesList(false);
         }
 
-        state.contextKey = nextKey;
-        state.submissionId = ctx.submissionId;
-        state.stageId = ctx.stageId;
-        state.files = [];
-        state.activeFileId = 0;
-
-        renderDockControls();
-        loadFilesList(false);
+        injectFileRowButtons();
     }
 
     function boot() {
