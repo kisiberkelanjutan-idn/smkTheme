@@ -18,6 +18,7 @@ verify_htaccess_set() {
         "assets/.htaccess" \
         "js/.htaccess" \
         "locale/.htaccess" \
+        "security/.htaccess" \
         "styles/.htaccess" \
         "templates/.htaccess"
     do
@@ -47,7 +48,7 @@ verify_manifest_and_hashes() {
                 fi
             done
             (
-                cd "$check_dir" && find assets js locale styles templates -type f \
+                cd "$check_dir" && find assets js locale security styles templates -type f \
                     ! -name 'desktop.ini' ! -name '.DS_Store' ! -name 'Thumbs.db'
             )
         } | sed 's#^\./##' | LC_ALL=C sort
@@ -165,7 +166,7 @@ fi
 
 stray_php_tags=$(
     grep -rnE '<\?(php|=)|<script[^>]+language=["'\'']?php|\{php\}|\{include_php\}' \
-        assets js locale styles templates || true
+        assets js locale security styles templates || true
 )
 if [ -n "$stray_php_tags" ]; then
     abort_deploy "Terdeteksi tag kode PHP liar di dalam folder aset/template: $stray_php_tags"
@@ -181,7 +182,7 @@ fi
 
 leaked_secrets=$(
     grep -rnE 'kisf5786|USERNAME_CPANEL|KISI-SMK-[0-9A-F]{8}|ghp_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|BEGIN (RSA |OPENSSH |EC )?PRIVATE KEY|smtp_password\s*=' \
-        .htaccess index.php README.md SmkThemePlugin.php version.xml .cpanel.yml assets js locale styles templates || true
+        .htaccess index.php README.md SmkThemePlugin.php version.xml .cpanel.yml assets js locale security styles templates || true
 )
 if [ -n "$leaked_secrets" ]; then
     abort_deploy "Terdeteksi potensi kredensial/token sensitif di dalam file: $leaked_secrets"

@@ -6,7 +6,7 @@ deployment:
     - /bin/mkdir -p "$DEPLOYPATH"
     - /bin/rm -rf "$DEPLOYPATH"/* "$DEPLOYPATH"/.[!.]* "$DEPLOYPATH"/..?*
     - /bin/cp -f .htaccess index.php README.md SmkThemePlugin.php version.xml "$DEPLOYPATH"/
-    - /bin/cp -R assets js locale styles templates "$DEPLOYPATH"/
+    - /bin/cp -R assets js locale security styles templates "$DEPLOYPATH"/
     - find "$DEPLOYPATH" -type d -exec /bin/chmod 755 {} \;
     - find "$DEPLOYPATH" -type f -exec /bin/chmod 644 {} \;
     - /bin/sh ./scripts/verify-deploy.sh --verify-target "$DEPLOYPATH"

@@ -1,0 +1,55 @@
+# ==============================================================================
+# OJS 3.5 Web-Root Security & Anti-Cloning Hardening (.htaccess)
+# ==============================================================================
+# CARA PAKAI:
+#   Tempelkan (merge) blok di bawah ini ke BAGIAN PALING ATAS berkas `.htaccess`
+#   utama di root web server OJS (`~/public_html/.htaccess`), DI ATAS aturan
+#   RewriteRule standar OJS (`index.php`).
+#   Jangan menimpa aturan routing `index.php` yang sudah berjalan.
+# ==============================================================================
+
+# 1. Matikan Directory Listing di seluruh folder publik server
+Options -Indexes -MultiViews
+
+# 2. Blokir akses langsung ke berkas sensitif, VCS, backup, log & skrip
+<FilesMatch "(?i)^\.(?:htaccess|htpasswd|git|env|user\.ini|cpanel\.yml)|^(?:config\.inc\.php|config\.TEMPLATE\.inc\.php|composer\.(?:json|lock)|package(?:-lock)?\.json|SHA256SUMS|desktop\.ini)$|\.(?:sql|sqlite3?|db|tar|gz|tgz|zip|rar|7z|bak|old|orig|swp|log|env|sh|ps1|py|pl|cgi|yml|yaml|ini)$">
+    <IfModule mod_authz_core.c>
+        Require all denied
+    </IfModule>
+    <IfModule !mod_authz_core.c>
+        Order allow,deny
+        Deny from all
+    </IfModule>
+</FilesMatch>
+
+# Blokir folder internal yang tidak boleh pernah diakses via HTTP
+RedirectMatch 404 "(?i)/(?:\.git|\.githooks|\.github|node_modules|tests|scripts|dbscripts)/"
+
+# 3. Security & Anti-Iframe Headers (mencegah clickjacking/mirroring via iframe)
+<IfModule mod_headers.c>
+    Header always set X-Frame-Options "SAMEORIGIN"
+    Header always set X-Content-Type-Options "nosniff"
+    Header always set Referrer-Policy "strict-origin-when-cross-origin"
+    Header always set Permissions-Policy "geolocation=(), microphone=(), camera=()"
+    Header always set Content-Security-Policy "frame-ancestors 'self'"
+    # Hapus banner versi server PHP/Apache agar tidak memberi informasi ke penyerang
+    Header unset X-Powered-By
+</IfModule>
+
+<IfModule mod_rewrite.c>
+    RewriteEngine On
+
+    # 4. Blokir alat mirroring / offline downloader agresif (AMAN untuk Google Scholar,
+    #    Googlebot, Crossref, DOAJ, Garuda, SINTA, OAI-PMH, dan pembaca browser biasa)
+    #    Catatan: Dikecualikan untuk jalur /oai agar harvester tetap lancar.
+    RewriteCond %{REQUEST_URI} !/oai [NC]
+    RewriteCond %{HTTP_USER_AGENT} "(?:HTTrack|WebCopier|SiteSucker|Offline\s*Explorer|Teleport\s*Pro|BlackWidow|WebZIP|WebStripper|EmailCollector|EmailSiphon|EmailWolf|ExtractorPro|Harvest|Nutch|Fetch\s*API|Scrapy|libwww-perl|python-requests/2\.[0-9]|aiohttp)" [NC]
+    RewriteRule ^ - [F,L]
+
+    # 5. Anti-Hotlink untuk folder publik jurnal (/public/) & aset tema (/plugins/themes/)
+    #    Mengizinkan Referer kosong (privasi browser) & domain host sendiri (termasuk www),
+    #    menolak situs mirror lain yang mencoba mengambil gambar/CSS/JS dari bandwidth Anda.
+    RewriteCond %{HTTP_REFERER} !^$
+    RewriteCond %{HTTP_HOST}::%{HTTP_REFERER} !^(?:www\.)?([^:/]+)(?::[0-9]+)?::https?://(?:www\.)?\1(?:[:/]|$) [NC]
+    RewriteRule ^(?:public|plugins/themes)/.*\.(?:css|js|svg|png|jpe?g|webp|gif|woff2?|pdf)$ - [F,NC,L]
+</IfModule>

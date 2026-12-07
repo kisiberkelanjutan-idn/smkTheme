@@ -20,6 +20,6 @@ Hardened child theme for *Kisi Berkelanjutan: Sains Medis dan Kesehatan* extendi
 
 ## Pengerasan Server Root OJS & Cloudflare WAF
 
-Gunakan berkas acuan di folder induk workspace `security/`:
-- `ojs-root-hardening.htaccess` — aturan `.htaccess` untuk direktori web root OJS (`~/public_html/.htaccess`) untuk memblokir tool *mirroring* (`HTTrack`, `WebCopier`, `SiteSucker`), melindungi `config.inc.php` / `.git` / `.env`, mematikan *directory listing*, dan mencegah *hotlink* folder `public/`.
-- `CLOUDFLARE-WAF-OJS-GUIDE.md` — panduan aturan WAF Custom Rules, *Rate Limiting* artikel/PDF, *allowlist* OAI-PMH & crawler ilmiah, serta checklist SPF/DKIM/DMARC.
+Setelah melakukan **Update from Remote -> Deploy HEAD Commit** di cPanel Git Version Control, folder acuan keamanan otomatis ikut tersalin ke `~/public_html/plugins/themes/smkTheme/security/` (dan diproteksi `Require all denied` oleh `security/.htaccess` agar tidak dapat diakses lewat HTTP):
+- `security/ojs-root-hardening.htaccess` — aturan `.htaccess` untuk direktori web root OJS (`~/public_html/.htaccess`) untuk memblokir tool *mirroring* (`HTTrack`, `WebCopier`, `SiteSucker`), melindungi `config.inc.php` / `.git` / `.env`, mematikan *directory listing*, dan mencegah *hotlink* folder `public/`. *(Gabungkan di atas blok routing `index.php`; jangan menimpa aturan cPanel/OJS yang sudah ada).*
+- `security/CLOUDFLARE-WAF-OJS-GUIDE.md` — panduan aturan WAF Custom Rules, *Rate Limiting* artikel/PDF, *allowlist* OAI-PMH & crawler ilmiah, serta checklist SPF/DKIM/DMARC.

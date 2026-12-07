@@ -34,7 +34,7 @@ foreach ($rootFile in @('.htaccess', 'index.php', 'README.md', 'SmkThemePlugin.p
     $deployRelPaths.Add($rootFile)
 }
 
-foreach ($dirName in @('assets', 'js', 'locale', 'styles', 'templates')) {
+foreach ($dirName in @('assets', 'js', 'locale', 'security', 'styles', 'templates')) {
     $subDir = Join-Path $repoRoot $dirName
     Get-ChildItem -Path $subDir -Recurse -Force -File | Where-Object {
         $_.Name -notin @('desktop.ini', '.DS_Store', 'Thumbs.db')
