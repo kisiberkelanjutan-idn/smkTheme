@@ -3225,11 +3225,97 @@
         });
     }
 
+    function collectTrustedHostnames(secCfg) {
+        var hosts = [];
+        function addHost(raw) {
+            var h = String(raw || "").toLowerCase().trim().replace(/:\d+$/, "");
+            if (h && hosts.indexOf(h) === -1) hosts.push(h);
+        }
+        if (secCfg && Array.isArray(secCfg.trustedHosts)) {
+            secCfg.trustedHosts.forEach(addHost);
+        }
+        [secCfg && secCfg.officialUrl, secCfg && secCfg.canonicalUrl].forEach(function (u) {
+            if (!u) return;
+            try { addHost(new URL(String(u)).hostname); } catch (e) {}
+        });
+        return hosts;
+    }
+
+    function syncCanonicalTag(secCfg) {
+        if (!secCfg || !secCfg.canonicalUrl || !document.head) return;
+        var canonicalLinks = document.head.querySelectorAll('link[rel="canonical"]');
+        if (canonicalLinks.length === 0) {
+            var link = document.createElement("link");
+            link.setAttribute("rel", "canonical");
+            link.setAttribute("href", sanitizeUrl(secCfg.canonicalUrl, ""));
+            if (link.getAttribute("href")) {
+                document.head.appendChild(link);
+            }
+        } else {
+            for (var i = 1; i < canonicalLinks.length; i++) {
+                if (canonicalLinks[i].parentNode) {
+                    canonicalLinks[i].parentNode.removeChild(canonicalLinks[i]);
+                }
+            }
+        }
+    }
+
+    function initDomainIntegrityGuard(themeData) {
+        var sec = themeData && themeData.security;
+        if (!sec || sec.enabled === false) return;
+
+        syncCanonicalTag(sec);
+
+        var trustedHosts = collectTrustedHostnames(sec);
+        if (trustedHosts.length === 0) return;
+
+        var proto = (window.location.protocol || "").toLowerCase();
+        var curHost = (window.location.hostname || "").toLowerCase();
+        var isTrusted = (proto === "http:" || proto === "https:") && curHost !== "" && trustedHosts.indexOf(curHost) !== -1;
+        if (isTrusted) return;
+
+        var isArchiveViewer = /(?:^|\.)(web\.archive\.org|archive\.is|archive\.ph|webcache\.googleusercontent\.com|translate\.goog)$/i.test(curHost);
+        var officialHref = sanitizeUrl(sec.canonicalUrl || sec.officialUrl, "https://" + trustedHosts[0]);
+        var hostLabel = curHost || (proto === "file:" ? "file:// (offline copy)" : "unknown-host");
+
+        if (!document.body || document.querySelector(".kisi-mirror-guard-banner")) return;
+
+        var banner = document.createElement("div");
+        banner.className = "kisi-mirror-guard-banner" + (isArchiveViewer ? " is-archive" : "");
+        banner.setAttribute("role", "alert");
+        banner.innerHTML =
+            '<div class="kisi-mirror-guard-inner">' +
+            '<div class="kisi-mirror-guard-text">' +
+            '<strong>' + (isArchiveViewer ? "ℹ️ Arsip Situs:" : "⚠️ Peringatan Keamanan — Domain Tidak Resmi:") + '</strong> ' +
+            '<span>Halaman ini dibuka melalui <code>' + escapeHtml(hostLabel) + '</code>. Situs resmi jurnal ini hanya di <strong>' + escapeHtml(officialHref) + '</strong>. Jangan memasukkan kata sandi atau mengirim naskah pada salinan ini.</span>' +
+            '</div>' +
+            '<a class="kisi-mirror-guard-cta" href="' + escapeHtml(officialHref) + '" rel="noopener">Buka Situs Resmi &rarr;</a>' +
+            '</div>';
+        document.body.insertBefore(banner, document.body.firstChild);
+
+        if (!isArchiveViewer) {
+            document.querySelectorAll("form").forEach(function (frm) {
+                var act = String(frm.getAttribute("action") || "");
+                if (!/\/(?:login|register|submission)/i.test(act) && !frm.querySelector('input[type="password"]')) {
+                    return;
+                }
+                frm.addEventListener("submit", function (ev) {
+                    ev.preventDefault();
+                    ev.stopPropagation();
+                }, true);
+                frm.querySelectorAll('button, input[type="submit"]').forEach(function (btn) {
+                    btn.disabled = true;
+                });
+            });
+        }
+    }
+
     function initKisiTheme() {
         if (window.__kisiEnhancementsInitialized) return;
         window.__kisiEnhancementsInitialized = true;
 
         var themeData = readThemeData();
+        initDomainIntegrityGuard(themeData);
         optimizeImagesForPageSpeed();
         syncSummaryCardViewcounters(themeData);
         document.querySelectorAll(".obj_article_summary").forEach(deduplicateCardMetricNodes);

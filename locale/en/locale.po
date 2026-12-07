@@ -64,3 +64,15 @@ msgstr "Statistics Tracking Start Period"
 
 msgid "plugins.themes.smkTheme.option.statsLaunchLabel.description"
 msgstr "Label shown as the start of cumulative tracking on the statistics page (e.g. January 2024)."
+
+msgid "plugins.themes.smkTheme.option.securityAntiMirrorEnabled.label"
+msgstr "Official-Domain & Anti-Mirror Protection"
+
+msgid "plugins.themes.smkTheme.option.securityAntiMirrorEnabled.option"
+msgstr "Emit <link rel=\"canonical\"> tags and display an anti-phishing warning banner + disable forms if HTML is cloned onto an unauthorized domain"
+
+msgid "plugins.themes.smkTheme.option.securityOfficialHosts.label"
+msgstr "Official Allowed Domain Hostnames (Optional)"
+
+msgid "plugins.themes.smkTheme.option.securityOfficialHosts.description"
+msgstr "Leave blank to automatically derive the official domain from OJS config.inc.php (base_url). If the journal uses extra legitimate alias domains, list them comma-separated (e.g. kisiberkelanjutan.com, www.kisiberkelanjutan.com)."

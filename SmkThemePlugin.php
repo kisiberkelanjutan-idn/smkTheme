@@ -34,6 +34,8 @@ class SmkThemePlugin extends ThemePlugin
 
     private bool $docsViewerAssetsRegistered = false;
 
+    private bool $canonicalHeaderAdded = false;
+
     public function init(): void
     {
         $this->setParent('defaultthemeplugin');
@@ -58,15 +60,36 @@ class SmkThemePlugin extends ThemePlugin
         $this->addScript('smk-logout-guard', 'js/kisi-logout-guard.js?v=' . $this->assetVersion('js/kisi-logout-guard.js'), ['contexts' => ['frontend', 'backend']]);
         $this->addScript('smk-theme', 'js/kisi-theme.js?v=' . $this->assetVersion('js/kisi-theme.js'));
 
-        if (!headers_sent()) {
-            header('Cache-Control: private, no-cache, no-store, must-revalidate, max-age=0', true);
-            header('Pragma: no-cache', true);
-            header('Expires: Thu, 01 Jan 1970 00:00:00 GMT', true);
-        }
+        $this->emitSecurityHeaders();
 
         Hook::add('LoadHandler', [$this, 'loadDocsViewerHandler']);
         Hook::add('TemplateManager::setupBackendPage', [$this, 'onSetupBackendDocsViewer']);
         Hook::add('TemplateManager::display', [$this, 'loadTemplateData']);
+    }
+
+    private function emitSecurityHeaders(): void
+    {
+        if (headers_sent()) {
+            return;
+        }
+
+        header('Cache-Control: private, no-cache, no-store, must-revalidate, max-age=0', true);
+        header('Pragma: no-cache', true);
+        header('Expires: Thu, 01 Jan 1970 00:00:00 GMT', true);
+        header('X-Frame-Options: SAMEORIGIN', true);
+        header('X-Content-Type-Options: nosniff', true);
+        header('Referrer-Policy: strict-origin-when-cross-origin', true);
+
+        $hasFrameAncestors = false;
+        foreach (headers_list() as $hdr) {
+            if (stripos($hdr, 'Content-Security-Policy:') === 0 && stripos($hdr, 'frame-ancestors') !== false) {
+                $hasFrameAncestors = true;
+                break;
+            }
+        }
+        if (!$hasFrameAncestors) {
+            header("Content-Security-Policy: frame-ancestors 'self'", false);
+        }
     }
 
     public function loadDocsViewerHandler(string $hookName, array $args)
@@ -305,6 +328,23 @@ class SmkThemePlugin extends ThemePlugin
             'description' => __('plugins.themes.smkTheme.option.statsLaunchLabel.description'),
             'default' => 'January 2024',
         ]);
+
+        $this->addOption('securityAntiMirrorEnabled', 'FieldOptions', [
+            'label' => __('plugins.themes.smkTheme.option.securityAntiMirrorEnabled.label'),
+            'options' => [
+                [
+                    'value' => true,
+                    'label' => __('plugins.themes.smkTheme.option.securityAntiMirrorEnabled.option'),
+                ],
+            ],
+            'default' => true,
+        ]);
+
+        $this->addOption('securityOfficialHosts', 'FieldText', [
+            'label' => __('plugins.themes.smkTheme.option.securityOfficialHosts.label'),
+            'description' => __('plugins.themes.smkTheme.option.securityOfficialHosts.description'),
+            'default' => '',
+        ]);
     }
 
     public function loadTemplateData(string $hookName, array $args): int
@@ -353,11 +393,30 @@ class SmkThemePlugin extends ThemePlugin
         }
         $urls = $this->requestUrlsCache;
 
+        $antiMirrorEnabled = $this->getOption('securityAntiMirrorEnabled');
+        $antiMirrorEnabled = ($antiMirrorEnabled === null) ? true : (bool) $antiMirrorEnabled;
+        $securityContext = $this->buildSecurityOriginContext($request, $contextPath, $templateMgr);
+        $securityContext['enabled'] = $antiMirrorEnabled;
+        $securityContext['brandName'] = (string) $context->getLocalizedName();
+
+        if (
+            $antiMirrorEnabled
+            && !$this->canonicalHeaderAdded
+            && str_starts_with($template, 'frontend/pages/')
+            && !empty($securityContext['canonicalUrl'])
+            && method_exists($templateMgr, 'addHeader')
+        ) {
+            $safeCanonical = htmlspecialchars((string) $securityContext['canonicalUrl'], ENT_QUOTES, 'UTF-8');
+            $templateMgr->addHeader('smkCanonicalLink', '<link rel="canonical" href="' . $safeCanonical . '">');
+            $this->canonicalHeaderAdded = true;
+        }
+
         $payload = [
             'journalName' => (string) $context->getLocalizedName(),
             'urls' => $urls,
             'heroShowStatsBar' => (bool) $this->getOption('heroShowStatsBar'),
             'launchLabel' => trim((string) $this->getOption('statsLaunchLabel')) ?: 'January 2024',
+            'security' => $securityContext,
         ];
 
         $protocol = strtolower((string) $request->getProtocol()) === 'https' ? 'https' : 'http';
@@ -406,6 +465,114 @@ class SmkThemePlugin extends ThemePlugin
         $templateMgr->assign('kisiThemeDataJson', json_encode($payload, $jsonFlags) ?: '{}');
 
         return Hook::CONTINUE;
+    }
+
+    private function buildSecurityOriginContext($request, string $contextPath, $templateMgr): array
+    {
+        $configuredBase = '';
+        if (class_exists(\PKP\config\Config::class)) {
+            $configuredBase = trim((string) \PKP\config\Config::getVar('general', "base_url[{$contextPath}]", ''));
+            if ($configuredBase === '') {
+                $configuredBase = trim((string) \PKP\config\Config::getVar('general', 'base_url', ''));
+            }
+        }
+        $officialBaseUrl = rtrim($configuredBase !== '' ? $configuredBase : (string) $request->getBaseUrl(), '/');
+
+        $trustedHosts = [];
+        $appendHostVariants = static function (string $host) use (&$trustedHosts): void {
+            $h = strtolower(trim($host));
+            if ($h === '') {
+                return;
+            }
+            $h = preg_replace('/:\d+$/', '', $h) ?? $h;
+            if ($h === '') {
+                return;
+            }
+            if (!in_array($h, $trustedHosts, true)) {
+                $trustedHosts[] = $h;
+            }
+            $isLocalOrIp = ($h === 'localhost' || filter_var($h, FILTER_VALIDATE_IP) !== false);
+            if (!$isLocalOrIp) {
+                $alt = str_starts_with($h, 'www.') ? substr($h, 4) : ('www.' . $h);
+                if ($alt !== '' && !in_array($alt, $trustedHosts, true)) {
+                    $trustedHosts[] = $alt;
+                }
+            }
+        };
+
+        $parsedOfficialHost = (string) (parse_url($officialBaseUrl, PHP_URL_HOST) ?? '');
+        $appendHostVariants($parsedOfficialHost);
+
+        $customHostsRaw = trim((string) $this->getOption('securityOfficialHosts'));
+        if ($customHostsRaw !== '') {
+            foreach (explode(',', $customHostsRaw) as $candidateHost) {
+                $candidateHost = preg_replace('#^https?://#i', '', trim($candidateHost)) ?? '';
+                $candidateHost = strtok($candidateHost, '/') ?: '';
+                $appendHostVariants($candidateHost);
+            }
+        }
+
+        if (empty($trustedHosts)) {
+            $reqHost = (string) (parse_url((string) $request->getBaseUrl(), PHP_URL_HOST) ?? '');
+            $appendHostVariants($reqHost);
+        }
+
+        $dispatcher = Application::get()->getDispatcher();
+        $officialHomeUrl = $this->rebaseUrlToOfficialOrigin(
+            (string) $dispatcher->url($request, PKPApplication::ROUTE_PAGE, $contextPath, 'index'),
+            $officialBaseUrl
+        );
+
+        $rawCanonical = '';
+        $articleObj = $templateMgr->getTemplateVars('article');
+        if ($articleObj && method_exists($articleObj, 'getBestId')) {
+            $rawCanonical = (string) $dispatcher->url($request, PKPApplication::ROUTE_PAGE, $contextPath, 'article', 'view', [$articleObj->getBestId()]);
+        } else {
+            $issueObj = $templateMgr->getTemplateVars('issue');
+            if ($issueObj && method_exists($issueObj, 'getBestIssueId') && (string) $request->getRequestedPage() === 'issue') {
+                $rawCanonical = (string) $dispatcher->url($request, PKPApplication::ROUTE_PAGE, $contextPath, 'issue', 'view', [$issueObj->getBestIssueId()]);
+            } else {
+                $rawCanonical = (string) $request->getRequestPath();
+            }
+        }
+
+        $canonicalUrl = $this->rebaseUrlToOfficialOrigin($rawCanonical, $officialBaseUrl);
+        if ($canonicalUrl === '') {
+            $canonicalUrl = $officialHomeUrl;
+        }
+
+        return [
+            'trustedHosts' => $trustedHosts,
+            'officialUrl' => $officialHomeUrl,
+            'canonicalUrl' => $canonicalUrl,
+        ];
+    }
+
+    private function rebaseUrlToOfficialOrigin(string $candidateUrl, string $officialBaseUrl): string
+    {
+        $cleanCandidate = trim($candidateUrl);
+        $cleanBase = rtrim(trim($officialBaseUrl), '/');
+        if ($cleanCandidate === '' || $cleanBase === '') {
+            return $cleanCandidate;
+        }
+
+        $baseParts = parse_url($cleanBase);
+        $candParts = parse_url($cleanCandidate);
+        if (!is_array($baseParts) || empty($baseParts['scheme']) || empty($baseParts['host'])) {
+            return $cleanCandidate;
+        }
+
+        $origin = strtolower((string) $baseParts['scheme']) . '://' . (string) $baseParts['host'];
+        if (!empty($baseParts['port'])) {
+            $origin .= ':' . (int) $baseParts['port'];
+        }
+
+        $path = is_array($candParts) ? (string) ($candParts['path'] ?? '') : '';
+        if ($path === '' && !str_starts_with($cleanCandidate, 'http')) {
+            $path = '/' . ltrim($cleanCandidate, '/');
+        }
+
+        return $origin . $path;
     }
 
     private function isFrontendTemplate(string $template): bool

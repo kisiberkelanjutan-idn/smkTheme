@@ -64,3 +64,15 @@ msgstr "Periode Awal Tracking Statistik"
 
 msgid "plugins.themes.smkTheme.option.statsLaunchLabel.description"
 msgstr "Label awal periode pencatatan pada halaman statistik jurnal (misal: January 2024)."
+
+msgid "plugins.themes.smkTheme.option.securityAntiMirrorEnabled.label"
+msgstr "Proteksi Domain Resmi & Anti-Mirror"
+
+msgid "plugins.themes.smkTheme.option.securityAntiMirrorEnabled.option"
+msgstr "Pasang tag <link rel=\"canonical\"> serta tampilkan banner peringatan + kunci formulir apabila HTML situs dikloning ke domain tidak resmi"
+
+msgid "plugins.themes.smkTheme.option.securityOfficialHosts.label"
+msgstr "Daftar Domain Resmi yang Diizinkan (Opsional)"
+
+msgid "plugins.themes.smkTheme.option.securityOfficialHosts.description"
+msgstr "Kosongkan agar sistem otomatis memakai domain utama dari config.inc.php (base_url) beserta varian www. Isi dipisahkan koma hanya jika jurnal memiliki domain alias resmi lain (misal: kisiberkelanjutan.com, www.kisiberkelanjutan.com)."

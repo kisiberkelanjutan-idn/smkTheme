@@ -1,4 +1,6 @@
-<FilesMatch "\.(?i:php|php[0-9]*|phtml|phar|inc|tpl|po|pl|py|cgi|sh|bash|exe)$">
+Options -Indexes
+
+<FilesMatch "(?i)^\.|\.(?:php[0-9]*|phtml|phar|inc|tpl|po|mo|pl|py|cgi|sh|ps1|bat|cmd|bash|exe)$">
     <IfModule mod_authz_core.c>
         Require all denied
     </IfModule>
@@ -7,3 +9,14 @@
         Deny from all
     </IfModule>
 </FilesMatch>
+
+<IfModule mod_headers.c>
+    Header always set X-Content-Type-Options "nosniff"
+</IfModule>
+
+<IfModule mod_rewrite.c>
+    RewriteEngine On
+    RewriteCond %{HTTP_REFERER} !^$
+    RewriteCond %{HTTP_HOST}::%{HTTP_REFERER} !^(?:www\.)?([^:/]+)(?::[0-9]+)?::https?://(?:www\.)?\1(?:[:/]|$) [NC]
+    RewriteRule \.(?i:svg|png|jpe?g|webp|gif|woff2?|ttf|eot)$ - [F,NC,L]
+</IfModule>
