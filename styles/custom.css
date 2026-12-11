@@ -5780,3 +5780,97 @@ a.kisi-ref-source-link:not(:last-child) {
 .kisi-mirror-guard-banner.is-archive .kisi-mirror-guard-cta {
     color: #1e3a8a !important;
 }
+
+/* =========================================================================
+   Wide Desktop & External Monitor Fluid Layout (>= 1281px, e.g. 23.8" 1920x1080+)
+   Keeps <= 1280px tablet & mobile layouts completely unchanged.
+   ========================================================================= */
+@media (min-width: 1281px) {
+    html body .pkp_head_wrapper,
+    html body .elife-hero-content,
+    html body .elife-content-container,
+    html body .elife-footer-container {
+        width: 100% !important;
+        max-width: 100% !important;
+        padding-left: clamp(30px, 2.8vw, 60px) !important;
+        padding-right: clamp(30px, 2.8vw, 60px) !important;
+        box-sizing: border-box !important;
+    }
+
+    html body:not(.pkp_page_index) .pkp_structure_content,
+    html body.pkp_page_article .pkp_structure_content,
+    html body .elife-similar-wrapper,
+    html body #articlesBySimilarity {
+        width: 100% !important;
+        max-width: 100% !important;
+        padding-left: clamp(30px, 2.8vw, 60px) !important;
+        padding-right: clamp(30px, 2.8vw, 60px) !important;
+        box-sizing: border-box !important;
+    }
+
+    html body div.page.page_issue,
+    html body div.page.page_issue_archive,
+    html body div.page.page_catalog_category {
+        width: 100% !important;
+        max-width: 100% !important;
+        margin-top: 0 !important;
+        padding-left: 0 !important;
+        padding-right: 0 !important;
+        box-sizing: border-box !important;
+    }
+
+    html body .kisi-mirror-guard-inner {
+        max-width: 100% !important;
+        padding-left: clamp(30px, 2.8vw, 60px) !important;
+        padding-right: clamp(30px, 2.8vw, 60px) !important;
+        box-sizing: border-box !important;
+    }
+
+    html body .elife-journal-title,
+    html body .elife-journal-scope,
+    html body .elife-hero-actions,
+    html body .elife-metrics {
+        max-width: min(58%, 1060px) !important;
+    }
+
+    html body div#kisi-home-frontiers-stats,
+    html body .kisi-frontiers-stats-bar {
+        max-width: clamp(980px, 78%, 1540px) !important;
+    }
+
+    html body .elife-footer-grid {
+        grid-template-columns: minmax(260px, 0.9fr) minmax(0, 1.6fr) !important;
+        gap: clamp(48px, 5vw, 96px) !important;
+    }
+
+    html body .cardWrapper,
+    html body .column {
+        grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)) !important;
+    }
+
+    html body .kisi-stats-header-info {
+        max-width: min(68%, 960px) !important;
+    }
+}
+
+@media (min-width: 1440px) {
+    html body .obj_article_details.frontiers-layout {
+        grid-template-columns: 260px minmax(0, 1fr) 310px !important;
+        column-gap: clamp(36px, 2.8vw, 56px) !important;
+    }
+}
+
+@media (min-width: 1560px) {
+    html body .elife-native-toc .sections,
+    html body .elife-similar-list,
+    html body #articlesBySimilarity ul,
+    html body .page_article ul:has(li a[href*="/article/view/"]):has(li a[href*="/issue/view/"]) {
+        grid-template-columns: repeat(4, minmax(0, 1fr)) !important;
+    }
+
+    html body div.page.page_issue_archive ul.issues_archive,
+    html body div.page.page_issue .sections,
+    html body div.page.page_catalog_category ul.cmp_article_list.articles {
+        grid-template-columns: repeat(5, minmax(0, 1fr)) !important;
+    }
+}
