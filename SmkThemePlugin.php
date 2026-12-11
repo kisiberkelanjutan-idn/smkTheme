@@ -345,6 +345,35 @@ class SmkThemePlugin extends ThemePlugin
             'description' => __('plugins.themes.smkTheme.option.securityOfficialHosts.description'),
             'default' => '',
         ]);
+
+        $this->addOption('homepageRoleHubShow', 'FieldOptions', [
+            'label' => __('plugins.themes.smkTheme.option.homepageRoleHubShow.label'),
+            'options' => [
+                [
+                    'value' => true,
+                    'label' => __('plugins.themes.smkTheme.option.homepageRoleHubShow.option'),
+                ],
+            ],
+            'default' => true,
+        ]);
+
+        $this->addOption('roleHubAuthorsPagePath', 'FieldText', [
+            'label' => __('plugins.themes.smkTheme.option.roleHubAuthorsPagePath.label'),
+            'description' => __('plugins.themes.smkTheme.option.roleHubAuthorsPagePath.description'),
+            'default' => 'authors',
+        ]);
+
+        $this->addOption('roleHubEditorsPagePath', 'FieldText', [
+            'label' => __('plugins.themes.smkTheme.option.roleHubEditorsPagePath.label'),
+            'description' => __('plugins.themes.smkTheme.option.roleHubEditorsPagePath.description'),
+            'default' => 'editors-and-reviewers',
+        ]);
+
+        $this->addOption('roleHubCollaboratorsPagePath', 'FieldText', [
+            'label' => __('plugins.themes.smkTheme.option.roleHubCollaboratorsPagePath.label'),
+            'description' => __('plugins.themes.smkTheme.option.roleHubCollaboratorsPagePath.description'),
+            'default' => 'collaborators',
+        ]);
     }
 
     public function loadTemplateData(string $hookName, array $args): int
@@ -425,6 +454,21 @@ class SmkThemePlugin extends ThemePlugin
 
         if ($template === 'frontend/pages/indexJournal.tpl') {
             $templateMgr->assign('kisiHeroOptions', $this->buildHeroOptions());
+            $roleHubEnabled = $this->getOption('homepageRoleHubShow');
+            $roleHubEnabled = ($roleHubEnabled === null) ? true : (bool) $roleHubEnabled;
+            $roleHubGroups = $roleHubEnabled
+                ? $this->buildHomepageRoleHubGroups($request, $contextPath, $contextId, $context, $urls)
+                : [];
+            $hasRoleFallback = false;
+            foreach ($roleHubGroups as $rhGroup) {
+                if (empty($rhGroup['fromStaticPage'])) {
+                    $hasRoleFallback = true;
+                    break;
+                }
+            }
+            $templateMgr->assign('kisiRoleHubGroups', $roleHubGroups);
+            $templateMgr->assign('kisiRoleHubHasFallback', $hasRoleFallback);
+            $templateMgr->assign('kisiIsEditorialAdmin', $this->isEditorialUser($request, $contextId));
             $payload['pageType'] = 'home';
             $payload['homeStats'] = $this->getCachedData(
                 "kisi_smk_home_stats_v5_{$contextId}_{$protocol}_{$dayStamp}_{$stateSig}",
@@ -616,6 +660,559 @@ class SmkThemePlugin extends ThemePlugin
             'firstDecisionDays' => trim((string) $this->getOption('heroFirstDecisionDays')),
             'acceptDays' => trim((string) $this->getOption('heroAcceptDays')),
         ];
+    }
+
+    /**
+     * Build the 3-group Role-Based Segmented Tab Showcase ("Authors", "Editors and reviewers", "Collaborators")
+     * pulled directly from OJS Static Pages (`static_pages` + `static_page_settings`), with clean starter fallback cards
+     * until each static page is authored.
+     */
+    private function buildHomepageRoleHubGroups($request, string $contextPath, int $contextId, $context, array $urls): array
+    {
+        $locale = '';
+        if (class_exists(\PKP\facades\Locale::class) && method_exists(\PKP\facades\Locale::class, 'getLocale')) {
+            try {
+                $locale = (string) \PKP\facades\Locale::getLocale();
+            } catch (\Throwable $e) {
+                $locale = '';
+            }
+        }
+        if ($locale === '' && $context && method_exists($context, 'getPrimaryLocale')) {
+            $locale = (string) $context->getPrimaryLocale();
+        }
+
+        $authorsSlug = trim((string) $this->getOption('roleHubAuthorsPagePath')) ?: 'authors';
+        $editorsSlug = trim((string) $this->getOption('roleHubEditorsPagePath')) ?: 'editors-and-reviewers';
+        $collabSlug = trim((string) $this->getOption('roleHubCollaboratorsPagePath')) ?: 'collaborators';
+
+        $specs = [
+            [
+                'key' => 'authors',
+                'label' => 'Authors',
+                'slug' => $authorsSlug,
+                'aliases' => [$authorsSlug, 'authors', 'for-authors'],
+            ],
+            [
+                'key' => 'editors',
+                'label' => 'Editors and reviewers',
+                'slug' => $editorsSlug,
+                'aliases' => [$editorsSlug, 'editors-and-reviewers', 'editors-reviewers', 'editors', 'reviewers'],
+            ],
+            [
+                'key' => 'collaborators',
+                'label' => 'Collaborators',
+                'slug' => $collabSlug,
+                'aliases' => [$collabSlug, 'collaborators', 'for-collaborators', 'partners'],
+            ],
+        ];
+
+        $groups = [];
+        foreach ($specs as $spec) {
+            $rawPage = $this->loadStaticPageContentByPaths($contextId, $spec['aliases'], $locale);
+            $cards = $rawPage !== null ? $this->parseRoleHubCardsFromHtml((string) ($rawPage['content'] ?? '')) : [];
+            $fromStatic = !empty($cards);
+            if (!$fromStatic) {
+                $cards = $this->buildStarterRoleCards($spec['key'], $request, $contextPath, $urls);
+            }
+            $groups[] = [
+                'key' => $spec['key'],
+                'label' => $spec['label'],
+                'slug' => $rawPage['path'] ?? $spec['slug'],
+                'fromStaticPage' => $fromStatic,
+                'cards' => $cards,
+            ];
+        }
+
+        return $groups;
+    }
+
+    private function loadStaticPageContentByPaths(int $contextId, array $candidatePaths, string $preferredLocale): ?array
+    {
+        try {
+            if (!Schema::hasTable('static_pages') || !Schema::hasTable('static_page_settings')) {
+                return null;
+            }
+            $cleanPaths = [];
+            foreach ($candidatePaths as $p) {
+                $trimmed = strtolower(trim((string) $p, "/ \t\n\r"));
+                if ($trimmed !== '' && !in_array($trimmed, $cleanPaths, true)) {
+                    $cleanPaths[] = $trimmed;
+                }
+            }
+            if (empty($cleanPaths)) {
+                return null;
+            }
+
+            $pages = DB::table('static_pages')
+                ->where('context_id', $contextId)
+                ->select(['static_page_id', 'path'])
+                ->get();
+
+            $matchedRow = null;
+            foreach ($cleanPaths as $candPath) {
+                foreach ($pages as $pg) {
+                    $dbPath = strtolower(trim((string) ($pg->path ?? ''), "/ \t\n\r"));
+                    if ($dbPath === $candPath) {
+                        $matchedRow = $pg;
+                        break 2;
+                    }
+                }
+            }
+            if (!$matchedRow) {
+                return null;
+            }
+
+            $settingsRows = DB::table('static_page_settings')
+                ->where('static_page_id', (int) $matchedRow->static_page_id)
+                ->whereIn('setting_name', ['title', 'content'])
+                ->get();
+
+            $byLocale = [];
+            foreach ($settingsRows as $sr) {
+                $loc = (string) ($sr->locale ?? '');
+                $name = (string) ($sr->setting_name ?? '');
+                $val = (string) ($sr->setting_value ?? '');
+                if (!isset($byLocale[$loc])) {
+                    $byLocale[$loc] = ['title' => '', 'content' => ''];
+                }
+                if ($name === 'title' || $name === 'content') {
+                    $byLocale[$loc][$name] = $val;
+                }
+            }
+
+            $localeOrder = array_values(array_unique(array_filter([
+                $preferredLocale,
+                str_contains($preferredLocale, '_') ? substr($preferredLocale, 0, 2) : ($preferredLocale . '_' . strtoupper($preferredLocale)),
+                'en',
+                'en_US',
+                'id',
+                'id_ID',
+                '',
+            ], static fn ($v) => $v !== null)));
+
+            $chosen = null;
+            foreach ($localeOrder as $locKey) {
+                if (isset($byLocale[$locKey]) && trim((string) $byLocale[$locKey]['content']) !== '') {
+                    $chosen = $byLocale[$locKey];
+                    break;
+                }
+            }
+            if ($chosen === null) {
+                foreach ($byLocale as $entry) {
+                    if (trim((string) ($entry['content'] ?? '')) !== '') {
+                        $chosen = $entry;
+                        break;
+                    }
+                }
+            }
+            if ($chosen === null) {
+                return null;
+            }
+
+            return [
+                'path' => (string) ($matchedRow->path ?? ''),
+                'title' => (string) ($chosen['title'] ?? ''),
+                'content' => (string) ($chosen['content'] ?? ''),
+            ];
+        } catch (\Throwable $e) {
+            return null;
+        }
+    }
+
+    /**
+     * Parse an OJS Static Page HTML body into clean stacked showcase cards:
+     * supports (1) explicit `.cardHomepage`/`.kisi-role-card`/`.cardEditor` blocks,
+     * (2) TinyMCE HTML tables (1 card per row or 1 card per structured cell), and
+     * (3) standard TinyMCE editorial blocks (`<img>` + `<h2>/<h3>/<h4>` + `<p>`).
+     *
+     * @return array<int, array{title: string, description: string, image: string, imageAlt: string, url: string, accent: string}>
+     */
+    private function parseRoleHubCardsFromHtml(string $html): array
+    {
+        $trimmed = trim($html);
+        if ($trimmed === '') {
+            return [];
+        }
+
+        $dom = new \DOMDocument('1.0', 'UTF-8');
+        $prevErr = libxml_use_internal_errors(true);
+        $wrapped = '<!DOCTYPE html><html><head><meta http-equiv="Content-Type" content="text/html; charset=utf-8"></head><body>' . $trimmed . '</body></html>';
+        @$dom->loadHTML($wrapped, LIBXML_NONET | LIBXML_NOERROR | LIBXML_NOWARNING);
+        libxml_clear_errors();
+        libxml_use_internal_errors($prevErr);
+
+        $xpath = new \DOMXPath($dom);
+        $body = $dom->getElementsByTagName('body')->item(0);
+        if (!$body) {
+            return [];
+        }
+
+        $accents = ['coral', 'blue', 'teal', 'amber', 'indigo'];
+        $normalizeText = static function (string $txt): string {
+            $txt = html_entity_decode($txt, ENT_QUOTES | ENT_HTML5, 'UTF-8');
+            return trim((string) preg_replace('/\s+/u', ' ', $txt));
+        };
+
+        $extractFirstImg = function (\DOMNode $root) use ($xpath): array {
+            $img = $xpath->query('.//img', $root)->item(0);
+            if ($img instanceof \DOMElement) {
+                $src = $this->sanitizeCardMediaUrl((string) $img->getAttribute('src'));
+                if ($src !== '') {
+                    return [$src, trim((string) $img->getAttribute('alt'))];
+                }
+            }
+            return ['', ''];
+        };
+
+        $extractFirstLink = function (\DOMNode $root) use ($xpath): string {
+            $a = $xpath->query('.//a[@href]', $root)->item(0);
+            if ($a instanceof \DOMElement) {
+                return $this->sanitizeCardHref((string) $a->getAttribute('href'));
+            }
+            return '';
+        };
+
+        // Pattern 1: Explicit semantic card divs (e.g. .kisi-role-card / .cardHomepage / .cardEditor)
+        $explicitNodes = $xpath->query('//*[contains(concat(" ", normalize-space(@class), " "), " kisi-role-card ") or contains(concat(" ", normalize-space(@class), " "), " cardHomepage ") or contains(concat(" ", normalize-space(@class), " "), " cardEditor ")]');
+        if ($explicitNodes && $explicitNodes->length > 0) {
+            $cards = [];
+            foreach ($explicitNodes as $cNode) {
+                if (!($cNode instanceof \DOMElement)) {
+                    continue;
+                }
+                [$imgSrc, $imgAlt] = $extractFirstImg($cNode);
+                $url = $cNode->tagName === 'a' ? $this->sanitizeCardHref((string) $cNode->getAttribute('href')) : $extractFirstLink($cNode);
+                $titleNode = $xpath->query('.//h1 | .//h2 | .//h3 | .//h4 | .//*[contains(@class, "title") or contains(@class, "name")]', $cNode)->item(0);
+                $title = $titleNode ? $normalizeText($titleNode->textContent) : '';
+                $descParts = [];
+                foreach ($xpath->query('.//p | .//*[contains(@class, "desc") or contains(@class, "text")]', $cNode) as $pEl) {
+                    $pt = $normalizeText($pEl->textContent);
+                    if ($pt !== '' && $pt !== $title) {
+                        $descParts[] = $pt;
+                    }
+                }
+                $desc = implode(' ', array_unique($descParts));
+                if ($title !== '' || $desc !== '') {
+                    $cards[] = [
+                        'title' => $title !== '' ? $title : 'Featured Resource',
+                        'description' => $desc,
+                        'image' => $imgSrc,
+                        'imageAlt' => $imgAlt !== '' ? $imgAlt : $title,
+                        'url' => $url,
+                        'accent' => $accents[count($cards) % count($accents)],
+                    ];
+                }
+            }
+            if (!empty($cards)) {
+                return $cards;
+            }
+        }
+
+        // Flatten single outer container wrapper if all content lives inside one <div>/<section>
+        $nodes = [];
+        foreach ($body->childNodes as $ch) {
+            if ($ch instanceof \DOMElement) {
+                $nodes[] = $ch;
+            }
+        }
+        while (count($nodes) === 1 && in_array(strtolower($nodes[0]->tagName), ['div', 'section', 'article', 'main'], true)) {
+            $inner = [];
+            foreach ($nodes[0]->childNodes as $sub) {
+                if ($sub instanceof \DOMElement) {
+                    $inner[] = $sub;
+                }
+            }
+            if (empty($inner)) {
+                break;
+            }
+            $nodes = $inner;
+        }
+
+        // Pattern 2: Table-structured cards in TinyMCE
+        foreach ($nodes as $n) {
+            if (strtolower($n->tagName) === 'table') {
+                $tableCards = [];
+                foreach ($xpath->query('.//tr', $n) as $tr) {
+                    if (!($tr instanceof \DOMElement)) {
+                        continue;
+                    }
+                    $cells = [];
+                    foreach ($xpath->query('./td | ./th', $tr) as $cell) {
+                        if ($cell instanceof \DOMElement) {
+                            $cells[] = $cell;
+                        }
+                    }
+                    if (empty($cells)) {
+                        continue;
+                    }
+                    // Multi-column card-per-cell layout (when cells themselves contain heading/bold + text)
+                    $multiCardRow = count($cells) >= 2 && $xpath->query('.//h2 | .//h3 | .//h4 | .//p', $cells[0])->length >= 2;
+                    if ($multiCardRow) {
+                        foreach ($cells as $cellEl) {
+                            [$cImg, $cAlt] = $extractFirstImg($cellEl);
+                            $cHref = $extractFirstLink($cellEl);
+                            $hNode = $xpath->query('.//h2 | .//h3 | .//h4 | .//strong | .//a', $cellEl)->item(0);
+                            $cTitle = $hNode ? $normalizeText($hNode->textContent) : '';
+                            $fullText = $normalizeText($cellEl->textContent);
+                            $cDesc = ($cTitle !== '' && str_starts_with($fullText, $cTitle))
+                                ? trim(substr($fullText, strlen($cTitle)))
+                                : $fullText;
+                            if ($cTitle !== '' || $cDesc !== '') {
+                                $tableCards[] = [
+                                    'title' => $cTitle,
+                                    'description' => $cDesc,
+                                    'image' => $cImg,
+                                    'imageAlt' => $cAlt !== '' ? $cAlt : $cTitle,
+                                    'url' => $cHref,
+                                    'accent' => $accents[count($tableCards) % count($accents)],
+                                ];
+                            }
+                        }
+                        continue;
+                    }
+
+                    // Card-per-row layout (columns hold [image, title, description, optional link])
+                    if ($tr->getElementsByTagName('td')->length === 0) {
+                        continue;
+                    }
+                    [$rImg, $rAlt] = $extractFirstImg($tr);
+                    $rHref = $extractFirstLink($tr);
+                    $hEl = $xpath->query('.//h2 | .//h3 | .//h4 | .//strong | .//a', $tr)->item(0);
+                    $rTitle = $hEl ? $normalizeText($hEl->textContent) : '';
+                    $texts = [];
+                    foreach ($cells as $cellEl) {
+                        $ct = $normalizeText($cellEl->textContent);
+                        if ($ct !== '') {
+                            $texts[] = $ct;
+                        }
+                    }
+                    $joined = implode(' ', $texts);
+                    if ($rTitle === '' && !empty($texts)) {
+                        $rTitle = $texts[0];
+                        $rDesc = implode(' ', array_slice($texts, 1));
+                    } else {
+                        $rDesc = $joined;
+                        if ($rTitle !== '') {
+                            $pos = mb_strpos($rDesc, $rTitle, 0, 'UTF-8');
+                            if ($pos !== false) {
+                                $rDesc = trim(mb_substr($rDesc, 0, $pos, 'UTF-8') . ' ' . mb_substr($rDesc, $pos + mb_strlen($rTitle, 'UTF-8'), null, 'UTF-8'));
+                            }
+                        }
+                    }
+                    if ($rTitle !== '' || $rDesc !== '') {
+                        $tableCards[] = [
+                            'title' => $rTitle,
+                            'description' => $rDesc,
+                            'image' => $rImg,
+                            'imageAlt' => $rAlt !== '' ? $rAlt : $rTitle,
+                            'url' => $rHref,
+                            'accent' => $accents[count($tableCards) % count($accents)],
+                        ];
+                    }
+                }
+                if (!empty($tableCards)) {
+                    return $tableCards;
+                }
+            }
+        }
+
+        // Pattern 3: Sequential TinyMCE flow (<img> + <h2>/<h3>/<h4> + <p>/<ul>/<ol>, optional <hr> dividers)
+        $cards = [];
+        $current = null;
+        $pendingImg = '';
+        $pendingAlt = '';
+        $pendingHref = '';
+
+        $flushCurrent = static function () use (&$cards, &$current, $accents): void {
+            if ($current !== null && ($current['title'] !== '' || trim((string) $current['description']) !== '' || $current['image'] !== '')) {
+                $current['description'] = trim((string) $current['description']);
+                $current['accent'] = $accents[count($cards) % count($accents)];
+                $cards[] = $current;
+            }
+            $current = null;
+        };
+
+        foreach ($nodes as $el) {
+            $tag = strtolower($el->tagName);
+            if ($tag === 'hr') {
+                $flushCurrent();
+                continue;
+            }
+
+            $plain = $normalizeText($el->textContent);
+            [$elImg, $elAlt] = $extractFirstImg($el);
+            $elHref = $extractFirstLink($el);
+            $isHeading = in_array($tag, ['h1', 'h2', 'h3', 'h4'], true);
+            $isMediaOnly = !$isHeading && $elImg !== '' && mb_strlen($plain, 'UTF-8') <= 3;
+
+            if ($isMediaOnly) {
+                if ($current !== null && $current['image'] === '' && $current['description'] === '') {
+                    $current['image'] = $elImg;
+                    $current['imageAlt'] = $elAlt !== '' ? $elAlt : $current['title'];
+                    if ($current['url'] === '' && $elHref !== '') {
+                        $current['url'] = $elHref;
+                    }
+                } else {
+                    $pendingImg = $elImg;
+                    $pendingAlt = $elAlt;
+                    $pendingHref = $elHref;
+                }
+                continue;
+            }
+
+            if ($isHeading && $plain !== '') {
+                $flushCurrent();
+                $current = [
+                    'title' => $plain,
+                    'description' => '',
+                    'image' => $pendingImg,
+                    'imageAlt' => $pendingAlt !== '' ? $pendingAlt : $plain,
+                    'url' => $elHref !== '' ? $elHref : $pendingHref,
+                    'accent' => 'coral',
+                ];
+                $pendingImg = '';
+                $pendingAlt = '';
+                $pendingHref = '';
+                continue;
+            }
+
+            // Bullet list items without headings fallback
+            if ($current === null && ($tag === 'ul' || $tag === 'ol')) {
+                foreach ($xpath->query('./li', $el) as $liEl) {
+                    if (!($liEl instanceof \DOMElement)) {
+                        continue;
+                    }
+                    [$liImg, $liAlt] = $extractFirstImg($liEl);
+                    $liHref = $extractFirstLink($liEl);
+                    $liLead = $xpath->query('./strong | ./b | ./a | ./h3 | ./h4', $liEl)->item(0);
+                    $liTitle = $liLead ? $normalizeText($liLead->textContent) : '';
+                    $liFull = $normalizeText($liEl->textContent);
+                    $liDesc = ($liTitle !== '' && str_starts_with($liFull, $liTitle))
+                        ? ltrim(trim(substr($liFull, strlen($liTitle))), ":-–— \t")
+                        : $liFull;
+                    if ($liTitle !== '' || $liDesc !== '') {
+                        $cards[] = [
+                            'title' => $liTitle !== '' ? $liTitle : $liDesc,
+                            'description' => $liTitle !== '' ? $liDesc : '',
+                            'image' => $liImg,
+                            'imageAlt' => $liAlt !== '' ? $liAlt : $liTitle,
+                            'url' => $liHref,
+                            'accent' => $accents[count($cards) % count($accents)],
+                        ];
+                    }
+                }
+                continue;
+            }
+
+            if ($plain === '' && $elImg === '') {
+                continue;
+            }
+
+            if ($current === null) {
+                $leadEl = $xpath->query('.//strong | .//b | .//a', $el)->item(0);
+                $leadTitle = $leadEl ? $normalizeText($leadEl->textContent) : '';
+                $descTxt = ($leadTitle !== '' && str_starts_with($plain, $leadTitle) && mb_strlen($plain, 'UTF-8') > mb_strlen($leadTitle, 'UTF-8') + 8)
+                    ? ltrim(trim(substr($plain, strlen($leadTitle))), ":-–— \t")
+                    : $plain;
+                $current = [
+                    'title' => $leadTitle !== '' ? $leadTitle : 'Featured Information',
+                    'description' => $descTxt,
+                    'image' => $pendingImg !== '' ? $pendingImg : $elImg,
+                    'imageAlt' => $pendingAlt !== '' ? $pendingAlt : ($elAlt !== '' ? $elAlt : $leadTitle),
+                    'url' => $elHref !== '' ? $elHref : $pendingHref,
+                    'accent' => 'coral',
+                ];
+                $pendingImg = '';
+                $pendingAlt = '';
+                $pendingHref = '';
+                $flushCurrent();
+            } else {
+                if ($current['image'] === '' && $elImg !== '') {
+                    $current['image'] = $elImg;
+                    $current['imageAlt'] = $elAlt !== '' ? $elAlt : $current['title'];
+                }
+                if ($current['url'] === '' && $elHref !== '') {
+                    $current['url'] = $elHref;
+                }
+                if ($plain !== '') {
+                    $current['description'] = trim($current['description'] . ' ' . $plain);
+                }
+            }
+        }
+        $flushCurrent();
+
+        return $cards;
+    }
+
+    private function buildStarterRoleCards(string $roleKey, $request, string $contextPath, array $urls): array
+    {
+        $dispatcher = Application::get()->getDispatcher();
+        $submissionsUrl = (string) $dispatcher->url($request, PKPApplication::ROUTE_PAGE, $contextPath, 'about', 'submissions');
+        $guidelinesUrl = $submissionsUrl . '#authorGuidelines';
+        $contactUrl = (string) $dispatcher->url($request, PKPApplication::ROUTE_PAGE, $contextPath, 'about', 'contact');
+        $aboutUrl = (string) $dispatcher->url($request, PKPApplication::ROUTE_PAGE, $contextPath, 'about');
+        $archiveUrl = (string) ($urls['archive'] ?? '');
+        $sdgUrl = (string) ($urls['sdgCategory'] ?? '');
+        $mastheadUrl = (string) ($urls['editorialTeam'] ?? '');
+        $statsUrl = (string) ($urls['statistics'] ?? '');
+
+        if ($roleKey === 'editors') {
+            return [
+                ['title' => 'Editorial masthead', 'description' => 'Meet the editors, medical specialists, and international reviewers safeguarding rigorous health research.', 'image' => '', 'imageAlt' => '', 'url' => $mastheadUrl, 'accent' => 'teal'],
+                ['title' => 'Peer review workflow', 'description' => 'Transparent editorial triage, ethical screening, and constructive double-blind evaluation for clinical validity.', 'image' => '', 'imageAlt' => '', 'url' => $aboutUrl, 'accent' => 'blue'],
+                ['title' => 'Journal policies', 'description' => 'COPE-aligned publication ethics, plagiarism screening, and open science editorial standards.', 'image' => '', 'imageAlt' => '', 'url' => $submissionsUrl, 'accent' => 'coral'],
+                ['title' => 'Live readership impact', 'description' => 'Inspect COUNTER R5 article views, PDF downloads, and global researcher reach across issues.', 'image' => '', 'imageAlt' => '', 'url' => $statsUrl, 'accent' => 'amber'],
+                ['title' => 'Recent published issues', 'description' => 'Browse all peer-reviewed volumes formatted in our standardized scientific reading layout.', 'image' => '', 'imageAlt' => '', 'url' => $archiveUrl, 'accent' => 'indigo'],
+            ];
+        }
+
+        if ($roleKey === 'collaborators') {
+            return [
+                ['title' => 'SDG Publishers Compact', 'description' => 'Advancing health, medicine, and biomedicine research aligned with UN Sustainable Development Goals.', 'image' => '', 'imageAlt' => '', 'url' => $sdgUrl, 'accent' => 'amber'],
+                ['title' => 'Institutional partnerships', 'description' => 'Collaborate with Kisi Berkelanjutan on thematic health collections, symposia, and evidence synthesis.', 'image' => '', 'imageAlt' => '', 'url' => $contactUrl, 'accent' => 'blue'],
+                ['title' => 'Open access indexing', 'description' => 'CC BY-SA 4.0 licensing, DOI minting, and structured JATS XML metadata built for discovery.', 'image' => '', 'imageAlt' => '', 'url' => $aboutUrl, 'accent' => 'teal'],
+                ['title' => 'Citation & reach analytics', 'description' => 'Real-time journal statistics highlighting geographic readership and multi-institutional collaboration.', 'image' => '', 'imageAlt' => '', 'url' => $statsUrl, 'accent' => 'indigo'],
+                ['title' => 'Editorial correspondence', 'description' => 'Connect directly with our managing editorial office for partnerships and special topic proposals.', 'image' => '', 'imageAlt' => '', 'url' => $contactUrl, 'accent' => 'coral'],
+            ];
+        }
+
+        return [
+            ['title' => 'Submit your research', 'description' => 'Ready to publish? Start your manuscript submission and share your health findings with our global readership.', 'image' => '', 'imageAlt' => '', 'url' => $submissionsUrl, 'accent' => 'coral'],
+            ['title' => 'Author guidelines', 'description' => 'Review formatting templates, Vancouver references, ethical approvals, and reporting checklists before submission.', 'image' => '', 'imageAlt' => '', 'url' => $guidelinesUrl, 'accent' => 'blue'],
+            ['title' => 'Explore all issues', 'description' => 'Read recent volumes covering clinical practice, epidemiology, nursing, midwifery, nutrition, and biomedicine.', 'image' => '', 'imageAlt' => '', 'url' => $archiveUrl, 'accent' => 'teal'],
+            ['title' => 'SDG health collections', 'description' => 'Discover peer-reviewed articles mapped directly to Sustainable Development Goals targets in health.', 'image' => '', 'imageAlt' => '', 'url' => $sdgUrl, 'accent' => 'amber'],
+            ['title' => 'Journal impact metrics', 'description' => 'Explore readership statistics, publication turnaround indicators, and geographic audience insights.', 'image' => '', 'imageAlt' => '', 'url' => $statsUrl, 'accent' => 'indigo'],
+        ];
+    }
+
+    private function sanitizeCardHref(string $href): string
+    {
+        $clean = trim($href);
+        if ($clean === '') {
+            return '';
+        }
+        if (str_starts_with($clean, '/') || str_starts_with($clean, '#')) {
+            return $clean;
+        }
+        if (preg_match('#^https?://#i', $clean)) {
+            return $clean;
+        }
+        return '';
+    }
+
+    private function sanitizeCardMediaUrl(string $src): string
+    {
+        $clean = trim($src);
+        if ($clean === '') {
+            return '';
+        }
+        if (str_starts_with($clean, '/') || preg_match('#^https?://#i', $clean)) {
+            return $clean;
+        }
+        if (preg_match('#^data:image/(?:png|jpeg|jpg|webp|gif);base64,[a-zA-Z0-9+/=]+$#', $clean)) {
+            return $clean;
+        }
+        return '';
     }
 
     private function getCachedData(string $key, callable $callback, int $ttl = self::STATS_CACHE_TTL): array

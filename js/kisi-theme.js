@@ -3310,6 +3310,48 @@
         }
     }
 
+    function initRoleHubTabs() {
+        var section = document.getElementById("kisiRoleHubSection");
+        if (!section) return;
+        var tabs = Array.prototype.slice.call(section.querySelectorAll(".kisi-role-tab-btn"));
+        var panels = Array.prototype.slice.call(section.querySelectorAll(".kisi-role-panel"));
+        if (!tabs.length || !panels.length) return;
+
+        function activateTab(tabEl, focusTab) {
+            var targetId = tabEl.getAttribute("data-role-target");
+            tabs.forEach(function (t) {
+                var active = t === tabEl;
+                t.classList.toggle("is-active", active);
+                t.setAttribute("aria-selected", active ? "true" : "false");
+                t.setAttribute("tabindex", active ? "0" : "-1");
+            });
+            panels.forEach(function (p) {
+                var match = p.id === targetId;
+                p.classList.toggle("is-active", match);
+                if (match) p.removeAttribute("hidden");
+                else p.setAttribute("hidden", "hidden");
+            });
+            if (focusTab) tabEl.focus();
+        }
+
+        tabs.forEach(function (tabEl, idx) {
+            tabEl.addEventListener("click", function () {
+                activateTab(tabEl, false);
+            });
+            tabEl.addEventListener("keydown", function (ev) {
+                var nextIdx = -1;
+                if (ev.key === "ArrowRight") nextIdx = (idx + 1) % tabs.length;
+                else if (ev.key === "ArrowLeft") nextIdx = (idx - 1 + tabs.length) % tabs.length;
+                else if (ev.key === "Home") nextIdx = 0;
+                else if (ev.key === "End") nextIdx = tabs.length - 1;
+                if (nextIdx !== -1) {
+                    ev.preventDefault();
+                    activateTab(tabs[nextIdx], true);
+                }
+            });
+        });
+    }
+
     function initKisiTheme() {
         if (window.__kisiEnhancementsInitialized) return;
         window.__kisiEnhancementsInitialized = true;
@@ -3320,6 +3362,7 @@
         syncSummaryCardViewcounters(themeData);
         document.querySelectorAll(".obj_article_summary").forEach(deduplicateCardMetricNodes);
 
+        initRoleHubTabs();
         initStatisticsPage(themeData);
         initArticleDetailsPage(themeData);
         initCatalogCategoryPage(themeData);

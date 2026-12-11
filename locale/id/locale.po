@@ -76,3 +76,27 @@ msgstr "Daftar Domain Resmi yang Diizinkan (Opsional)"
 
 msgid "plugins.themes.smkTheme.option.securityOfficialHosts.description"
 msgstr "Kosongkan agar sistem otomatis memakai domain utama dari config.inc.php (base_url) beserta varian www. Isi dipisahkan koma hanya jika jurnal memiliki domain alias resmi lain (misal: kisiberkelanjutan.com, www.kisiberkelanjutan.com)."
+
+msgid "plugins.themes.smkTheme.option.homepageRoleHubShow.label"
+msgstr "Etalase Tab Beranda (Role-Based Tabbed Showcase)"
+
+msgid "plugins.themes.smkTheme.option.homepageRoleHubShow.option"
+msgstr "Tampilkan tab Authors, Editors and reviewers, & Collaborators berformat kartu bertumpuk dari Static Pages sebelum Latest Research"
+
+msgid "plugins.themes.smkTheme.option.roleHubAuthorsPagePath.label"
+msgstr "Slug Static Page Tab Authors"
+
+msgid "plugins.themes.smkTheme.option.roleHubAuthorsPagePath.description"
+msgstr "Path/slug Static Page OJS untuk mengisi kartu tab Authors (default: authors)."
+
+msgid "plugins.themes.smkTheme.option.roleHubEditorsPagePath.label"
+msgstr "Slug Static Page Tab Editors and reviewers"
+
+msgid "plugins.themes.smkTheme.option.roleHubEditorsPagePath.description"
+msgstr "Path/slug Static Page OJS untuk mengisi kartu tab Editors and reviewers (default: editors-and-reviewers)."
+
+msgid "plugins.themes.smkTheme.option.roleHubCollaboratorsPagePath.label"
+msgstr "Slug Static Page Tab Collaborators"
+
+msgid "plugins.themes.smkTheme.option.roleHubCollaboratorsPagePath.description"
+msgstr "Path/slug Static Page OJS untuk mengisi kartu tab Collaborators (default: collaborators)."

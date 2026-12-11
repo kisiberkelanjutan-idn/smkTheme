@@ -76,3 +76,27 @@ msgstr "Official Allowed Domain Hostnames (Optional)"
 
 msgid "plugins.themes.smkTheme.option.securityOfficialHosts.description"
 msgstr "Leave blank to automatically derive the official domain from OJS config.inc.php (base_url). If the journal uses extra legitimate alias domains, list them comma-separated (e.g. kisiberkelanjutan.com, www.kisiberkelanjutan.com)."
+
+msgid "plugins.themes.smkTheme.option.homepageRoleHubShow.label"
+msgstr "Homepage Role-Based Tabbed Showcase"
+
+msgid "plugins.themes.smkTheme.option.homepageRoleHubShow.option"
+msgstr "Display the tabbed role hub (Authors, Editors and reviewers, Collaborators) stacked from OJS Static Pages before Latest Research"
+
+msgid "plugins.themes.smkTheme.option.roleHubAuthorsPagePath.label"
+msgstr "Authors Tab Static Page Path"
+
+msgid "plugins.themes.smkTheme.option.roleHubAuthorsPagePath.description"
+msgstr "Slug/path of the OJS Static Page used to populate the Authors tab cards (default: authors)."
+
+msgid "plugins.themes.smkTheme.option.roleHubEditorsPagePath.label"
+msgstr "Editors & Reviewers Tab Static Page Path"
+
+msgid "plugins.themes.smkTheme.option.roleHubEditorsPagePath.description"
+msgstr "Slug/path of the OJS Static Page used to populate the Editors and reviewers tab cards (default: editors-and-reviewers)."
+
+msgid "plugins.themes.smkTheme.option.roleHubCollaboratorsPagePath.label"
+msgstr "Collaborators Tab Static Page Path"
+
+msgid "plugins.themes.smkTheme.option.roleHubCollaboratorsPagePath.description"
+msgstr "Slug/path of the OJS Static Page used to populate the Collaborators tab cards (default: collaborators)."

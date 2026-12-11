@@ -5874,3 +5874,249 @@ a.kisi-ref-source-link:not(:last-child) {
         grid-template-columns: repeat(5, minmax(0, 1fr)) !important;
     }
 }
+
+/* =========================================================================
+   Role-Based Tabbed Showcase & Stacked Feature Cards (Homepage pre-Latest)
+   ========================================================================= */
+.kisi-role-hub {
+    width: 100% !important;
+    margin: 10px 0 48px 0 !important;
+    padding: 36px 28px 40px 28px !important;
+    background-color: #f6f6f5 !important;
+    border-radius: 14px !important;
+    box-sizing: border-box !important;
+}
+
+.kisi-role-tabs-wrap {
+    display: flex !important;
+    justify-content: center !important;
+    align-items: center !important;
+    margin: 0 0 32px 0 !important;
+}
+
+.kisi-role-tabs {
+    display: inline-flex !important;
+    flex-wrap: wrap !important;
+    justify-content: center !important;
+    align-items: center !important;
+    gap: 4px !important;
+    padding: 4px !important;
+    background-color: #ffffff !important;
+    border: 1px solid #d1d5db !important;
+    border-radius: 9999px !important;
+    box-shadow: 0 2px 8px rgba(15, 23, 42, 0.04) !important;
+    max-width: 100% !important;
+}
+
+.kisi-role-tab-btn {
+    appearance: none !important;
+    border: none !important;
+    background: transparent !important;
+    color: #374151 !important;
+    font-size: 0.94rem !important;
+    font-weight: 600 !important;
+    line-height: 1.2 !important;
+    padding: 10px 24px !important;
+    border-radius: 9999px !important;
+    cursor: pointer !important;
+    white-space: nowrap !important;
+    transition: background-color 0.18s ease, color 0.18s ease, box-shadow 0.18s ease !important;
+}
+
+.kisi-role-tab-btn:hover {
+    background-color: #f3f4f6 !important;
+    color: #111827 !important;
+}
+
+.kisi-role-tab-btn.is-active {
+    background-color: #4b4b4b !important;
+    color: #ffffff !important;
+    font-weight: 700 !important;
+    box-shadow: 0 2px 6px rgba(15, 23, 42, 0.16) !important;
+}
+
+.kisi-role-panel {
+    display: none !important;
+}
+
+.kisi-role-panel.is-active {
+    display: block !important;
+}
+
+.kisi-role-cards-grid {
+    display: grid !important;
+    grid-template-columns: repeat(5, minmax(0, 1fr)) !important;
+    gap: 20px !important;
+    width: 100% !important;
+    align-items: stretch !important;
+}
+
+.kisi-role-cards-grid[data-card-count="1"],
+.kisi-role-cards-grid[data-card-count="2"],
+.kisi-role-cards-grid[data-card-count="3"],
+.kisi-role-cards-grid[data-card-count="4"] {
+    grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)) !important;
+}
+
+.kisi-role-card {
+    display: flex !important;
+    flex-direction: column !important;
+    background-color: #ffffff !important;
+    border: 1px solid #e5e7eb !important;
+    border-radius: 8px !important;
+    overflow: hidden !important;
+    text-decoration: none !important;
+    color: inherit !important;
+    box-shadow: 0 2px 10px rgba(15, 23, 42, 0.04) !important;
+    transition: transform 0.2s ease, box-shadow 0.2s ease, border-color 0.2s ease !important;
+    min-width: 0 !important;
+}
+
+a.kisi-role-card:hover {
+    transform: translateY(-4px) !important;
+    box-shadow: 0 12px 26px rgba(15, 23, 42, 0.1) !important;
+    border-color: #cbd5e1 !important;
+    text-decoration: none !important;
+}
+
+.kisi-role-card-media {
+    width: 100% !important;
+    aspect-ratio: 16 / 10 !important;
+    overflow: hidden !important;
+    background-color: #eef2f7 !important;
+    position: relative !important;
+    flex-shrink: 0 !important;
+}
+
+.kisi-role-card-media img {
+    width: 100% !important;
+    height: 100% !important;
+    max-width: 100% !important;
+    object-fit: cover !important;
+    display: block !important;
+    transition: transform 0.3s ease !important;
+}
+
+a.kisi-role-card:hover .kisi-role-card-media img {
+    transform: scale(1.03) !important;
+}
+
+.kisi-role-card-visual {
+    width: 100% !important;
+    height: 100% !important;
+    position: relative !important;
+}
+
+.kisi-role-card-media.is-accent-coral .kisi-role-card-visual {
+    background: linear-gradient(135deg, #fff1eb 0%, #ffd5c2 55%, #f99672 100%) !important;
+}
+
+.kisi-role-card-media.is-accent-blue .kisi-role-card-visual {
+    background: linear-gradient(135deg, #eff6ff 0%, #bfdbfe 55%, #60a5fa 100%) !important;
+}
+
+.kisi-role-card-media.is-accent-teal .kisi-role-card-visual {
+    background: linear-gradient(135deg, #ecfdf5 0%, #a7f3d0 55%, #2dd4bf 100%) !important;
+}
+
+.kisi-role-card-media.is-accent-amber .kisi-role-card-visual {
+    background: linear-gradient(135deg, #fffbeb 0%, #fde68a 55%, #fbbf24 100%) !important;
+}
+
+.kisi-role-card-media.is-accent-indigo .kisi-role-card-visual {
+    background: linear-gradient(135deg, #eef2ff 0%, #c7d2fe 55%, #818cf8 100%) !important;
+}
+
+.kisi-role-card-visual::after {
+    content: "" !important;
+    position: absolute !important;
+    right: -18px !important;
+    bottom: -24px !important;
+    width: 120px !important;
+    height: 120px !important;
+    border-radius: 50% !important;
+    background: radial-gradient(circle, rgba(255, 255, 255, 0.55) 0%, rgba(255, 255, 255, 0.14) 55%, transparent 72%) !important;
+    pointer-events: none !important;
+}
+
+.kisi-role-card-body {
+    padding: 18px 18px 22px 18px !important;
+    display: flex !important;
+    flex-direction: column !important;
+    gap: 10px !important;
+    flex: 1 1 auto !important;
+    box-sizing: border-box !important;
+}
+
+.kisi-role-card-title {
+    margin: 0 !important;
+    font-size: 1.05rem !important;
+    font-weight: 700 !important;
+    line-height: 1.32 !important;
+    color: #111827 !important;
+    border: none !important;
+    padding: 0 !important;
+}
+
+a.kisi-role-card:hover .kisi-role-card-title {
+    color: #c9203a !important;
+}
+
+.kisi-role-card-desc {
+    margin: 0 !important;
+    font-size: 0.87rem !important;
+    line-height: 1.56 !important;
+    color: #4b5563 !important;
+}
+
+.kisi-role-admin-hint {
+    margin-top: 16px !important;
+    padding: 9px 14px !important;
+    background-color: #ffffff !important;
+    border: 1px dashed #cbd5e1 !important;
+    border-radius: 8px !important;
+    font-size: 0.8rem !important;
+    color: #475569 !important;
+    text-align: center !important;
+}
+
+.kisi-role-admin-hint code {
+    background-color: #f1f5f9 !important;
+    padding: 1px 6px !important;
+    border-radius: 4px !important;
+    color: #0f172a !important;
+}
+
+@media (max-width: 1180px) {
+    .kisi-role-cards-grid {
+        grid-template-columns: repeat(3, minmax(0, 1fr)) !important;
+    }
+}
+
+@media (max-width: 768px) {
+    .kisi-role-hub {
+        padding: 24px 16px 28px 16px !important;
+    }
+    .kisi-role-cards-grid,
+    .kisi-role-cards-grid[data-card-count="1"],
+    .kisi-role-cards-grid[data-card-count="2"],
+    .kisi-role-cards-grid[data-card-count="3"],
+    .kisi-role-cards-grid[data-card-count="4"] {
+        grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+        gap: 14px !important;
+    }
+    .kisi-role-tab-btn {
+        padding: 8px 16px !important;
+        font-size: 0.86rem !important;
+    }
+}
+
+@media (max-width: 520px) {
+    .kisi-role-cards-grid,
+    .kisi-role-cards-grid[data-card-count="1"],
+    .kisi-role-cards-grid[data-card-count="2"],
+    .kisi-role-cards-grid[data-card-count="3"],
+    .kisi-role-cards-grid[data-card-count="4"] {
+        grid-template-columns: 1fr !important;
+    }
+}

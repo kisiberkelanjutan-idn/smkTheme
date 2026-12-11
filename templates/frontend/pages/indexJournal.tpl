@@ -75,6 +75,71 @@
 			{include file="frontend/objects/latest_article.tpl" articles=$publishedPublications heading="h2"}
 		{/if}
 
+		{if !empty($kisiRoleHubGroups)}
+			<section class="kisi-role-hub" id="kisiRoleHubSection" aria-label="Journal Guides by Role">
+				<div class="kisi-role-tabs-wrap">
+					<div class="kisi-role-tabs" role="tablist" aria-label="Role Categories">
+						{foreach from=$kisiRoleHubGroups item=rhGroup name=rhLoop}
+							<button
+								type="button"
+								role="tab"
+								id="kisi-role-tab-{$rhGroup.key|escape}"
+								class="kisi-role-tab-btn{if $smarty.foreach.rhLoop.first} is-active{/if}"
+								data-role-target="kisi-role-panel-{$rhGroup.key|escape}"
+								aria-selected="{if $smarty.foreach.rhLoop.first}true{else}false{/if}"
+								aria-controls="kisi-role-panel-{$rhGroup.key|escape}"
+								tabindex="{if $smarty.foreach.rhLoop.first}0{else}-1{/if}"
+							>{$rhGroup.label|escape}</button>
+						{/foreach}
+					</div>
+				</div>
+
+				{foreach from=$kisiRoleHubGroups item=rhGroup name=rhPanelLoop}
+					<div
+						role="tabpanel"
+						id="kisi-role-panel-{$rhGroup.key|escape}"
+						class="kisi-role-panel{if $smarty.foreach.rhPanelLoop.first} is-active{/if}"
+						aria-labelledby="kisi-role-tab-{$rhGroup.key|escape}"
+						{if !$smarty.foreach.rhPanelLoop.first}hidden{/if}
+					>
+						<div class="kisi-role-cards-grid" data-card-count="{$rhGroup.cards|@count}">
+							{foreach from=$rhGroup.cards item=rhCard}
+								{if $rhCard.url}
+									<a href="{$rhCard.url|escape}" class="kisi-role-card">
+								{else}
+									<article class="kisi-role-card">
+								{/if}
+									<div class="kisi-role-card-media is-accent-{$rhCard.accent|default:'coral'|escape}">
+										{if $rhCard.image}
+											<img src="{$rhCard.image|escape}" alt="{$rhCard.imageAlt|default:$rhCard.title|escape}" loading="lazy" decoding="async">
+										{else}
+											<div class="kisi-role-card-visual" aria-hidden="true"></div>
+										{/if}
+									</div>
+									<div class="kisi-role-card-body">
+										<h3 class="kisi-role-card-title">{$rhCard.title|escape}</h3>
+										{if $rhCard.description}
+											<p class="kisi-role-card-desc">{$rhCard.description|escape}</p>
+										{/if}
+									</div>
+								{if $rhCard.url}
+									</a>
+								{else}
+									</article>
+								{/if}
+							{/foreach}
+						</div>
+
+						{if !empty($kisiIsEditorialAdmin) && empty($rhGroup.fromStaticPage)}
+							<div class="kisi-role-admin-hint">
+								<span><strong>Mode Editor:</strong> Tab <em>{$rhGroup.label|escape}</em> siap diisi melalui <strong>Website Settings &gt; Static Pages</strong> dengan slug/path <code>{$rhGroup.slug|escape}</code> (pola: Gambar + <code>Heading 3</code> + Paragraf).</span>
+							</div>
+						{/if}
+					</div>
+				{/foreach}
+			</section>
+		{/if}
+
 		{if $issue}
 			<section class="elife-latest-articles" style="margin-top: 50px;">
 				<a id="homepageIssue"></a>
