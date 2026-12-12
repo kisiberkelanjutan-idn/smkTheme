@@ -1155,6 +1155,24 @@ class SmkThemePlugin extends ThemePlugin
         $sdgUrl = (string) ($urls['sdgCategory'] ?? '');
         $mastheadUrl = (string) ($urls['editorialTeam'] ?? '');
         $statsUrl = (string) ($urls['statistics'] ?? '');
+        $typesetterStudioUrl = (string) $dispatcher->url($request, PKPApplication::ROUTE_PAGE, $contextPath, 'kisiTypesetter', 'studio');
+        $typesetterEntryUrl = $typesetterStudioUrl;
+        if (!$request->getUser()) {
+            $studioPath = (string) parse_url($typesetterStudioUrl, PHP_URL_PATH);
+            $studioQuery = (string) parse_url($typesetterStudioUrl, PHP_URL_QUERY);
+            $studioSource = $studioPath . ($studioQuery !== '' ? ('?' . $studioQuery) : '');
+            if ($studioSource !== '' && preg_match('#^/\w#', $studioSource) === 1) {
+                $typesetterEntryUrl = (string) $dispatcher->url(
+                    $request,
+                    PKPApplication::ROUTE_PAGE,
+                    $contextPath,
+                    'login',
+                    null,
+                    null,
+                    ['source' => $studioSource]
+                );
+            }
+        }
 
         if ($roleKey === 'editors') {
             return [
@@ -1162,7 +1180,7 @@ class SmkThemePlugin extends ThemePlugin
                 ['title' => 'Peer review workflow', 'description' => 'Transparent editorial triage, ethical screening, and constructive double-blind evaluation for clinical validity.', 'image' => '', 'imageAlt' => '', 'url' => $aboutUrl, 'accent' => 'blue'],
                 ['title' => 'Journal policies', 'description' => 'COPE-aligned publication ethics, plagiarism screening, and open science editorial standards.', 'image' => '', 'imageAlt' => '', 'url' => $submissionsUrl, 'accent' => 'coral'],
                 ['title' => 'Live readership impact', 'description' => 'Inspect COUNTER R5 article views, PDF downloads, and global researcher reach across issues.', 'image' => '', 'imageAlt' => '', 'url' => $statsUrl, 'accent' => 'amber'],
-                ['title' => 'Recent published issues', 'description' => 'Browse all peer-reviewed volumes formatted in our standardized scientific reading layout.', 'image' => '', 'imageAlt' => '', 'url' => $archiveUrl, 'accent' => 'indigo'],
+                ['title' => 'Kisi Typesetter Studio', 'description' => 'Direct sign-in to the DOCX layout, JATS XML, and galley studio for layout and production editors.', 'image' => '', 'imageAlt' => '', 'url' => $typesetterEntryUrl, 'accent' => 'indigo'],
             ];
         }
 
